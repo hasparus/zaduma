@@ -7,10 +7,12 @@ import { titleCase } from "../lib/titleCase";
 
 import { asidesPlugin } from "./asidesPlugin";
 import { derivedTitleAndDatePlugin } from "./derivedTitleAndDatePlugin";
+import { markLinkedImagesPlugin } from "./markLinkedImagesPlugin";
 import {
   readingTimePlugin,
   remarkMdxReadingTimePlugin,
 } from "./readingTimePlugin";
+import { unwrapFigcaptionPlugin } from "./unwrapFigcaptionPlugin";
 import { urlOutsideOfPagesDirPlugin } from "./urlOutsideOfPagesDirPlugin";
 import { xeetPlugin } from "./xeetPlugin";
 
@@ -35,10 +37,11 @@ export const remarkPlugins = (projectDir: string): RemarkPlugins => {
   ) as RemarkPlugins;
 };
 
-export const rehypePlugins: RehypePlugins = checkOptions([
-  asidesPlugin,
-  {},
-]) as RehypePlugins;
+export const rehypePlugins: RehypePlugins = [
+  [asidesPlugin, {}],
+  unwrapFigcaptionPlugin,
+  markLinkedImagesPlugin,
+];
 
 /**
  * Adds autocomplete and typechecking to plugin tuples.

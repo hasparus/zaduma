@@ -36,6 +36,7 @@ export type Props = Omit<LocalImageProps, "src" | "height"> & {
   src: LocalImageProps["src"] | string;
   aspectRatio?: number | string;
   height?: number | string;
+  "data-linked-image"?: string;
 };
 
 type Source =
@@ -52,6 +53,7 @@ const {
   alt = "",
   src: srcProp,
   aspectRatio: aspectRatioProp,
+  "data-linked-image": linked,
   ...props
 } = Astro.props as Props;
 
@@ -59,11 +61,13 @@ const source = await resolveSource(srcProp);
 
 let { width, height } = props;
 let aspectRatio = aspectRatioProp;
+let intrinsicSize: { width: number; height: number } | undefined;
 let placeholder: Awaited<ReturnType<typeof getPlaiceholder>>["css"] | null =
   null;
 
 if (source.optimize) {
   const { metadata, css } = await getPlaiceholder(source.bytes, { size: 10 });
+  intrinsicSize = { width: metadata.width, height: metadata.height };
   // A blurred placeholder would show through transparent pixels.
   const { isOpaque } = await sharp(source.bytes).stats();
   if (isOpaque) placeholder = css;
@@ -74,6 +78,7 @@ if (source.optimize) {
     height = Math.round(width / aspectRatio);
   }
 } else if (source.intrinsic) {
+  intrinsicSize = source.intrinsic;
   // Raw images can contain text or important details that shouldn't be cut
   // off, so they keep their own aspect ratio.
   const ratio = source.intrinsic.width / source.intrinsic.height;
@@ -97,6 +102,14 @@ const { src, attributes }: Pick<GetImageResult, "src" | "attributes"> =
       } as ImageTransform)
     : { src: source.src, attributes: {} };
 const { class: className, ...imgAttributes } = attributes;
+const originalSrc = source.optimize
+  ? typeof source.image === "string"
+    ? source.image
+    : source.image.src
+  : source.src;
+const original =
+  alt?.trim() && linked === undefined ? intrinsicSize : undefined;
+const Frame = original ? "a" : "span";
 
 async function resolveSource(src: Props["src"]): Promise<Source> {
   const resolved = await src;
@@ -146,8 +159,12 @@ function readImported(image: ImageMetadata & { fsPath?: string }) {
 }
 ---
 
-<span
+<Frame
   zaduma-image
+  href={original ? originalSrc : undefined}
+  aria-label={original ? `Enlarge image: ${alt}` : undefined}
+  data-image-original-width={original?.width}
+  data-image-original-height={original?.height}
   class:list={[
     "zaduma-image-box relative block overflow-hidden",
     !source.optimize &&
@@ -166,4 +183,4 @@ function readImported(image: ImageMetadata & { fsPath?: string }) {
       />
     )
   }
-</span>
+</Frame>

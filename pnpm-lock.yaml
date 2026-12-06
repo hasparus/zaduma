@@ -61,6 +61,9 @@ importers:
       gray-matter:
         specifier: 4.0.3
         version: 4.0.3
+      mdast-util-mdx-jsx:
+        specifier: 3.2.0
+        version: 3.2.0
       plaiceholder:
         specifier: ^3.0.0
         version: 3.0.0(sharp@0.35.3(@types/node@26.6.3))
