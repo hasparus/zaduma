@@ -1,5 +1,6 @@
 import { defineConfig } from "@playwright/test";
 
+// SAFETY: macOS uses auto-updated Chrome instead of the pinned bundled engine.
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: true,
@@ -8,6 +9,7 @@ export default defineConfig({
   ...(process.env.CI ? { workers: 1 } : {}),
   reporter: [["list", { printSteps: true }], ["html"]],
   use: {
+    ...(process.platform === "darwin" ? { channel: "chrome" as const } : {}),
     baseURL: "http://localhost:4321",
     trace: "retain-on-first-failure",
   },
