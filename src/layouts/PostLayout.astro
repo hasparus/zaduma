@@ -3,6 +3,7 @@ import type { MarkdownHeading, MDXInstance } from "astro";
 
 import { socialCardOf } from "../lib/createOgImageLink";
 import { formatDate } from "../lib/formatDate";
+import { ImageLightbox } from "../lib/lightbox/ImageLightbox";
 import { resolvePostImages } from "../lib/postImages";
 import Image from "../lib/prose/Image.astro";
 import { blogPostingSchema } from "../lib/seo/jsonLd";
@@ -75,6 +76,7 @@ const postSchema = blogPostingSchema({
     }
     <slot />
   </main>
+  <ImageLightbox client:load />
   <TableOfContents headings={headings} />
   <style is:global>
     /* make the spacing even when there's no callout nor image */
