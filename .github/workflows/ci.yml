@@ -10,8 +10,8 @@ on:
 jobs:
   build-and-deploy:
     if: >-
-      github.event_name != 'pull_request_target'
-      || contains(github.event.pull_request.labels.*.name, 'trusted')
+      github.event_name != 'pull_request_target' ||
+      contains(github.event.pull_request.labels.*.name, 'trusted')
     runs-on: ubuntu-latest
     permissions:
       deployments: write
@@ -55,13 +55,16 @@ jobs:
       - name: Generate types
         run: pnpm astro sync
         env:
-          OG_IMAGE_SECRET: ${{ (github.event.pull_request.head.repo.fork == true || github.actor == 'dependabot[bot]') && 'placeholder' || secrets.OG_IMAGE_SECRET }}
-
-      - name: Run ESLint
-        run: pnpm lint --quiet
+          OG_IMAGE_SECRET:
+            ${{ (github.event.pull_request.head.repo.fork == true ||
+            github.actor == 'dependabot[bot]') && 'placeholder' ||
+            secrets.OG_IMAGE_SECRET }}
 
       - name: Run Oxlint
         run: pnpm lint:oxlint --quiet
+
+      - name: Run ESLint fallback
+        run: pnpm lint:eslint --quiet
 
       - name: Typecheck
         run: pnpm typecheck
@@ -70,7 +73,10 @@ jobs:
         run: pnpm build
         env:
           # Falls back only for fork PRs and dependabot runs, which can't read secrets.
-          OG_IMAGE_SECRET: ${{ (github.event.pull_request.head.repo.fork == true || github.actor == 'dependabot[bot]') && 'placeholder' || secrets.OG_IMAGE_SECRET }}
+          OG_IMAGE_SECRET:
+            ${{ (github.event.pull_request.head.repo.fork == true ||
+            github.actor == 'dependabot[bot]') && 'placeholder' ||
+            secrets.OG_IMAGE_SECRET }}
 
       - name: Install Playwright system deps
         run: pnpm exec playwright install-deps chromium
@@ -96,24 +102,28 @@ jobs:
           retention-days: 7
 
       - name: Deploy Production to Vercel
-        if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_name == 'main' }}
+        if:
+          ${{ (github.event_name == 'push' || github.event_name ==
+          'workflow_dispatch') && github.ref_name == 'main' }}
         run:
           node .github/scripts/deploy.mjs --token=${{ secrets.VERCEL_TOKEN }}
           --prod
 
       - name: Deploy Preview to Vercel
         if:
-          ${{ github.event_name != 'push' && github.event_name != 'workflow_dispatch' &&
-          ((!github.event.pull_request.head.repo.fork && github.actor != 'dependabot[bot]') ||
-          (github.event_name == 'pull_request_target' &&
+          ${{ github.event_name != 'push' && github.event_name !=
+          'workflow_dispatch' && ((!github.event.pull_request.head.repo.fork &&
+          github.actor != 'dependabot[bot]') || (github.event_name ==
+          'pull_request_target' &&
           contains(github.event.pull_request.labels.*.name, 'trusted'))) }}
         run: node .github/scripts/deploy.mjs --token=${{ secrets.VERCEL_TOKEN }}
 
       - name: Create GitHub Preview Deployment
         if:
-          ${{ github.event_name != 'push' && github.event_name != 'workflow_dispatch' &&
-          ((!github.event.pull_request.head.repo.fork && github.actor != 'dependabot[bot]') ||
-          (github.event_name == 'pull_request_target' &&
+          ${{ github.event_name != 'push' && github.event_name !=
+          'workflow_dispatch' && ((!github.event.pull_request.head.repo.fork &&
+          github.actor != 'dependabot[bot]') || (github.event_name ==
+          'pull_request_target' &&
           contains(github.event.pull_request.labels.*.name, 'trusted'))) }}
         uses: chrnorm/deployment-action@500aa6a23c81ffa1acf71072aee3cfa2cc2e556a
         with:
@@ -127,7 +137,9 @@ jobs:
             github.event.pull_request.merge_commit_sha }}"
 
       - name: Create GitHub Production Deployment
-        if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_name == 'main' }}
+        if:
+          ${{ (github.event_name == 'push' || github.event_name ==
+          'workflow_dispatch') && github.ref_name == 'main' }}
         uses: chrnorm/deployment-action@500aa6a23c81ffa1acf71072aee3cfa2cc2e556a
         with:
           token: "${{ github.token }}"
@@ -142,8 +154,8 @@ jobs:
     needs: build-and-deploy
     runs-on: ubuntu-latest
     if:
-      ${{ (!github.event.pull_request.head.repo.fork && github.actor != 'dependabot[bot]') ||
-      (github.event_name == 'pull_request_target' &&
+      ${{ (!github.event.pull_request.head.repo.fork && github.actor !=
+      'dependabot[bot]') || (github.event_name == 'pull_request_target' &&
       contains(github.event.pull_request.labels.*.name, 'trusted')) }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
