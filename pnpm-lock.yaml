@@ -134,6 +134,9 @@ importers:
       eslint-plugin-check-file:
         specifier: 3.3.1
         version: 3.3.1(eslint@10.16.0(jiti@2.7.0))
+      eslint-plugin-solid:
+        specifier: 0.20.1
+        version: 0.20.1(eslint@10.16.0(jiti@2.7.0))
       oxlint:
         specifier: 1.94.0
         version: 1.94.0
@@ -4430,6 +4433,15 @@ packages:
       eslint: ^6.0.0 || ^7.0.0 || ^8.0.0 || ^9.0.0
       typescript: '>=4.8.4'
 
+  eslint-plugin-solid@0.20.1:
+    resolution: {integrity: sha512-HPBVDgkGCOqXpfMQUyMP273AXo/VUwm/hqvTWWovVSJKPBzrKhq7w04Yn0PtTgj9g+7ZdlcAAJ9dwgBGeJQ4Gg==}
+    engines: {node: '>=22.0.0'}
+    peerDependencies:
+      eslint: ^9.0.0 || ^10.0.0
+    peerDependenciesMeta:
+      eslint:
+        optional: true
+
   eslint-plugin-sonarjs@3.0.6:
     resolution: {integrity: sha512-3mVUqsAUSylGfkJMj2v0aC2Cu/eUunDLm+XMjLf0uLjAZao205NWF3g6EXxcCAFO+rCZiQ6Or1WQkUcU9/sKFQ==}
     peerDependencies:
@@ -7517,6 +7529,9 @@ packages:
       typescript:
         optional: true
 
+  validate-html-nesting@1.2.4:
+    resolution: {integrity: sha512-doQi7e8EJ2OWneSG1aZpJluS6A49aZM0+EICXWKm1i6WvqTLmq0tpUcImc4KTWG50mORO0C4YDBtOCSYvElftw==}
+
   validate-npm-package-license@3.0.4:
     resolution: {integrity: sha512-DpKm2Ui/xN7/HQKCtpZxoRWBhZ9Z0kqtygG8XCgNQ8ZlDnxuQmWhj566j8fN4Cu3/JmbhsDo7fcAJq4s9h27Ew==}
 
@@ -8840,6 +8855,7 @@ snapshots:
       - '@eslint/css'
       - '@eslint/json'
       - '@typescript-eslint/utils'
+      - '@typescript/native'
       - bluebird
       - eslint-import-resolver-node
       - oxlint
@@ -12404,7 +12420,7 @@ snapshots:
 
   eslint-plugin-solid@0.14.5(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3):
     dependencies:
-      '@typescript-eslint/utils': 8.62.1(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3)
+      '@typescript-eslint/utils': 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3)
       eslint: 10.16.0(jiti@2.7.0)
       estraverse: 5.3.0
       is-html: 2.0.0
@@ -12413,7 +12429,21 @@ snapshots:
       style-to-object: 1.0.14
       typescript: 5.9.3
     transitivePeerDependencies:
+      - '@typescript/native'
       - supports-color
+
+  eslint-plugin-solid@0.20.1(eslint@10.16.0(jiti@2.7.0)):
+    dependencies:
+      eslint-visitor-keys: 3.4.3
+      estraverse: 5.3.0
+      is-html: 2.0.0
+      kebab-case: 1.0.2
+      known-css-properties: 0.30.0
+      parse5: 7.3.0
+      style-to-object: 1.0.14
+      validate-html-nesting: 1.2.4
+    optionalDependencies:
+      eslint: 10.16.0(jiti@2.7.0)
 
   eslint-plugin-sonarjs@3.0.6(eslint@10.16.0(jiti@2.7.0)):
     dependencies:
@@ -16323,6 +16353,8 @@ snapshots:
   valibot@1.4.2(typescript@5.9.3):
     optionalDependencies:
       typescript: 5.9.3
+
+  validate-html-nesting@1.2.4: {}
 
   validate-npm-package-license@3.0.4:
     dependencies:
