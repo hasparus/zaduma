@@ -23,8 +23,7 @@ export default defineConfig({
   // The test runner owns both processes and checks their separate ports.
   webServer: [
     {
-      command:
-        "pnpm exec vite preview --port 4321 --host 127.0.0.1 --strictPort --bypass-lock",
+      command: "pnpm preview --port 4321 --host 127.0.0.1",
       url: "http://127.0.0.1:4321",
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
