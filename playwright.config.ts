@@ -1,6 +1,13 @@
 import { defineConfig } from "@playwright/test";
 
-// SAFETY: macOS uses auto-updated Chrome instead of the pinned bundled engine.
+const enabledSpec = "**/comments-enabled.spec.ts";
+const enabledOrigin = "http://127.0.0.1:4322";
+const enabledBuild = ".astro/playwright-comments";
+const viewports = [
+  { name: "desktop", use: { viewport: { width: 1280, height: 720 } } },
+  { name: "mobile", use: { viewport: { width: 375, height: 667 } } },
+];
+
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: true,
@@ -10,22 +17,36 @@ export default defineConfig({
   reporter: [["list", { printSteps: true }], ["html"]],
   use: {
     ...(process.platform === "darwin" ? { channel: "chrome" as const } : {}),
-    baseURL: "http://localhost:4321",
+    baseURL: "http://127.0.0.1:4321",
     trace: "retain-on-first-failure",
   },
-  webServer: {
-    command: "pnpm preview",
-    url: "http://localhost:4321",
-    reuseExistingServer: !process.env.CI,
-  },
+  // The test runner owns both processes and checks their separate ports.
+  webServer: [
+    {
+      command:
+        "pnpm exec vite preview --port 4321 --host 127.0.0.1 --strictPort --bypass-lock",
+      url: "http://127.0.0.1:4321",
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+    },
+    {
+      command:
+        `pnpm build --outDir ${enabledBuild} && ` +
+        `pnpm exec vite preview --outDir ${enabledBuild} --port 4322 --host 127.0.0.1 --strictPort --bypass-lock`,
+      url: enabledOrigin,
+      env: {
+        COMMENTS_ENABLED: "true",
+        OG_IMAGE_SECRET: "placeholder",
+      },
+      timeout: 120_000,
+    },
+  ],
   projects: [
-    {
-      name: "desktop",
-      use: { viewport: { width: 1280, height: 720 } },
-    },
-    {
-      name: "mobile",
-      use: { viewport: { width: 375, height: 667 } },
-    },
+    ...viewports.map((project) => ({ ...project, testIgnore: enabledSpec })),
+    ...viewports.map(({ name, use }) => ({
+      name: "comments-" + name,
+      testMatch: enabledSpec,
+      use: { ...use, baseURL: enabledOrigin },
+    })),
   ],
 });

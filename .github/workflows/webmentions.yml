@@ -1,0 +1,37 @@
+name: Sync production Webmentions
+
+on:
+  schedule:
+    - cron: "19 * * * *"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: webmentions-production
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main' && vars.COMMENTS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: "24.22.1"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm webmentions:sync
+        continue-on-error: true
+        env:
+          COMMENTS_ENABLED: ${{ vars.COMMENTS_ENABLED }}
+          COMMENTS_DATABASE_URL: ${{ secrets.COMMENTS_DATABASE_URL }}
+          COMMENTS_DATABASE_AUTH_TOKEN:
+            ${{ secrets.COMMENTS_DATABASE_AUTH_TOKEN }}

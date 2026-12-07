@@ -63,6 +63,9 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      - name: Comments unit tests
+        run: pnpm test:comments-unit
+
       - name: Build
         run: pnpm build
         env:
@@ -134,6 +137,15 @@ jobs:
           initial-status: success
     outputs:
       deployment: ${{ env.DEPLOYMENT_ALIAS || env.PRODUCTION_HOSTNAME }}
+
+  production-webmentions:
+    needs: build-and-deploy
+    if: >-
+      github.ref == 'refs/heads/main'
+      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      && vars.COMMENTS_ENABLED == 'true'
+    uses: ./.github/workflows/webmentions.yml
+    secrets: inherit
 
   lighthouse:
     needs: build-and-deploy

@@ -1,5 +1,10 @@
 ---
 import type { MarkdownHeading, MDXInstance } from "astro";
+import { COMMENTS_ENABLED } from "astro:env/server";
+
+import { postAllowsComments } from "../lib/comments/config";
+import { PostComments } from "../lib/comments/PostComments";
+import { articleUrl } from "../lib/comments/urls";
 
 import { socialCardOf } from "../lib/createOgImageLink";
 import { formatDate } from "../lib/formatDate";
@@ -8,6 +13,7 @@ import { resolvePostImages } from "../lib/postImages";
 import Image from "../lib/prose/Image.astro";
 import { blogPostingSchema } from "../lib/seo/jsonLd";
 import JsonLd from "../lib/seo/JsonLd.astro";
+import { SITE_URL } from "../lib/siteMeta";
 import TableOfContents from "../lib/TableOfContents/TableOfContents.astro";
 import type { PostFrontmatter } from "../types";
 
@@ -28,9 +34,11 @@ const readingTime = frontmatter.readingTime;
 const date = new Date(frontmatter.date);
 const description = frontmatter.description || "";
 
-const canonical = Astro.site
-  ? new URL(Astro.url.pathname, Astro.site).href
-  : Astro.url.pathname;
+const canonical = articleUrl(SITE_URL, frontmatter.path);
+const commentsEnabled =
+  COMMENTS_ENABLED === "true" && postAllowsComments(frontmatter);
+const outgoingEnabled =
+  COMMENTS_ENABLED === "true" && !frontmatter.draft && !frontmatter.hidden;
 
 // TODO(downstream): set author (Person/Organization) per site.
 const postSchema = blogPostingSchema({
@@ -47,7 +55,15 @@ const postSchema = blogPostingSchema({
   description={description}
 >
   <JsonLd data={postSchema} slot="head" />
-  <main class="zaduma-prose py-4">
+  {
+    commentsEnabled && (
+      <link slot="head" rel="webmention" href="/api/webmention" />
+    )
+  }
+  <main
+    class="zaduma-prose py-4"
+    data-webmention-content={outgoingEnabled ? "" : undefined}
+  >
     <header
       class="flex flex-col items-start justify-between sm:flex-row sm:items-center"
     >
@@ -76,6 +92,15 @@ const postSchema = blogPostingSchema({
     }
     <slot />
   </main>
+  {
+    commentsEnabled && (
+      <PostComments
+        client:visible
+        postPath={frontmatter.path}
+        canonical={canonical}
+      />
+    )
+  }
   <ImageLightbox client:load />
   <TableOfContents headings={headings} />
   <style is:global>
