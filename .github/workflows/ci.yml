@@ -57,8 +57,11 @@ jobs:
         env:
           OG_IMAGE_SECRET: ${{ (github.event.pull_request.head.repo.fork == true || github.actor == 'dependabot[bot]') && 'placeholder' || secrets.OG_IMAGE_SECRET }}
 
-      - name: Run linter
-        run: pnpm lint --quiet
+      - name: Run Oxlint
+        run: pnpm lint:oxlint --quiet
+
+      - name: Run ESLint fallback
+        run: pnpm lint:eslint --quiet
 
       - name: Typecheck
         run: pnpm typecheck
