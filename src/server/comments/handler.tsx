@@ -77,7 +77,8 @@ export async function handleComments(
     return problem(403, "Submit comments from the post page.");
   }
   if (
-    request.headers.get("Content-Type")?.split(";")[0] !== "application/json"
+    request.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase() !==
+    "application/json"
   ) {
     return problem(415, "Send the comment as JSON.");
   }

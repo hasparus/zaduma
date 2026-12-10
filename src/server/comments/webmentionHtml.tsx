@@ -38,10 +38,11 @@ export function discoverWebmention(response: PublicResponse): URL | undefined {
   const link = response.headers.get("link");
   if (link) {
     try {
-      const first = LinkHeader.parse(link).refs.find(
-        (ref) => hasMentionRel(ref.rel) && !ref.anchor,
-      );
-      if (first) return webUrl(first.uri, response.url);
+      for (const ref of LinkHeader.parse(link).refs) {
+        if (!hasMentionRel(ref.rel) || ref.anchor) continue;
+        const endpoint = webUrl(ref.uri, response.url);
+        if (endpoint) return endpoint;
+      }
     } catch {
       // An invalid Link header does not preclude discovery in the document.
     }
@@ -49,11 +50,13 @@ export function discoverWebmention(response: PublicResponse): URL | undefined {
 
   if (!isHtml(response)) return;
   const $ = load(response.body);
-  const first = $("link[href], a[href]")
-    .toArray()
-    .find((node) => hasMentionRel($(node).attr("rel")));
-  const href = first ? $(first).attr("href") : undefined;
-  return href === undefined ? undefined : webUrl(href, response.url);
+  for (const node of $("link[href], a[href]").toArray()) {
+    const element = $(node);
+    if (!hasMentionRel(element.attr("rel"))) continue;
+    const endpoint = webUrl(element.attr("href")!, response.url);
+    if (endpoint) return endpoint;
+  }
+  return;
 }
 
 function targetKey(url: URL): string {
@@ -138,15 +141,14 @@ export function verifyWebmention(
     typeof author === "object" && "properties" in author
       ? author.properties
       : undefined;
+  const authorLink = typeof author === "string" ? webUrl(author) : undefined;
   const name = cleanText(
     propertyValue(card?.name?.[0]) ??
-      (typeof author === "string" && !webUrl(author) ? author : undefined),
+      (typeof author === "string" && !authorLink ? author : undefined),
     100,
   );
-  const authorHref =
-    propertyValue(card?.url?.[0]) ??
-    (typeof author === "string" ? author : undefined);
-  const authorUrl = authorHref ? webUrl(authorHref, base) : undefined;
+  const cardHref = propertyValue(card?.url?.[0]);
+  const authorUrl = cardHref ? webUrl(cardHref, base) : authorLink;
   const published = Date.parse(
     propertyValue(primary?.properties.published?.[0]) ?? "",
   );

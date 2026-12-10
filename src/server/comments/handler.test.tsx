@@ -32,10 +32,11 @@ async function submit(
   draft: { id: string; parentId: string | null; name: string; body: string },
   url = endpoint,
   from = origin,
+  mediaType = "application/json",
 ) {
   const request = new Request(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": mediaType },
     body: JSON.stringify(draft),
   });
   request.headers.set("Origin", from);
@@ -59,7 +60,9 @@ describe("comments endpoint", () => {
       name: "Reader",
       body: "**Nice post**\n\n- One\n- Two\n\n<span>Literal text</span>\n\n![Photo](https://example.test/)",
     };
-    expect(await submit(parent)).toBe(201);
+    expect(await submit(parent, endpoint, origin, "Application/JSON")).toBe(
+      201,
+    );
     expect(await submit(parent)).toBe(201);
     expect(await visible()).toEqual([]);
     const pending = await db.execute("SELECT id FROM comments");

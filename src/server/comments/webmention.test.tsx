@@ -49,7 +49,11 @@ let db: ReturnType<typeof createClient>;
 
 beforeEach(async () => {
   db = createClient({ url: "file::memory:" });
-  for (const migration of ["001-comments.sql", "002-webmentions.sql"]) {
+  for (const migration of [
+    "001-comments.sql",
+    "002-webmentions.sql",
+    "003-webmention-state.sql",
+  ]) {
     await db.executeMultiple(
       readFileSync(
         new URL("../../../migrations/" + migration, import.meta.url),
@@ -61,14 +65,23 @@ beforeEach(async () => {
 
 afterEach(() => db.close());
 
-async function receive(page: PublicResponse, destination = target) {
+async function receive(
+  page: PublicResponse | Promise<PublicResponse>,
+  destination = target,
+  now = () => 3_600_000,
+) {
   const request = new Request(site + "/api/webmention", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ source, target: destination }).toString(),
   });
-  const result = await receiveWebmention(request, db, allowed, site, () =>
-    Promise.resolve(page),
+  const result = await receiveWebmention(
+    request,
+    db,
+    allowed,
+    site,
+    () => Promise.resolve(page),
+    now,
   );
   return result.status;
 }
@@ -216,6 +229,38 @@ describe("Webmention receiving", () => {
     expect(withdrawnReply.status).toBe(404);
   });
 
+  test("does not save an older verified response after the first withdrawal", async () => {
+    const backlink = htmlPage(source, `<a href="${target}">A reply</a>`);
+    const page = Promise.withResolvers<PublicResponse>();
+    const started = Promise.withResolvers<boolean>();
+    const request = new Request(site + "/api/webmention", {
+      method: "POST",
+      body: new URLSearchParams({ source, target }),
+    });
+    const first = receiveWebmention(
+      request,
+      db,
+      allowed,
+      site,
+      () => {
+        started.resolve(true);
+        return page.promise;
+      },
+      () => 3_600_000,
+    );
+    await started.promise;
+    expect(await receive(htmlPage(source, "", 410))).toBe(400);
+    page.resolve(backlink);
+    const olderResponse = await first;
+    expect(olderResponse.status).toBe(200);
+    const afterWithdrawal = await db.execute("SELECT id FROM comments");
+    expect(afterWithdrawal.rows).toHaveLength(0);
+
+    expect(await receive(backlink)).toBe(200);
+    const afterRestoration = await db.execute("SELECT id FROM comments");
+    expect(afterRestoration.rows).toHaveLength(1);
+  });
+
   test("bounds repeated submissions before fetching the source", async () => {
     const backlink = htmlPage(source, `<a href="${target}">Mention</a>`);
     for (let attempt = 0; attempt < 15; attempt++)
@@ -225,6 +270,13 @@ describe("Webmention receiving", () => {
       "SELECT requests FROM webmention_limits WHERE bucket = '*'",
     );
     expect(global.rows[0]?.requests).toBe(15);
+
+    expect(await receive(backlink, target, () => 7_200_000)).toBe(200);
+    expect(await receive(backlink)).toBe(429);
+    const rolledOver = await db.execute(
+      "SELECT requests, window FROM webmention_limits WHERE bucket = '*'",
+    );
+    expect(rolledOver.rows[0]).toMatchObject({ requests: 1, window: 2 });
   });
 
   test("rejects oversized form bodies before looking up the source", async () => {
@@ -258,6 +310,16 @@ describe("Webmention protocol and safe fetching", () => {
       discoverWebmention(htmlPage("https://remote.example/posts/one", body))
         ?.href,
     ).toBe("https://remote.example/mentions?site=42");
+    expect(
+      discoverWebmention(
+        htmlPage(
+          source,
+          body,
+          200,
+          "<mailto:reader@example.org>; rel=webmention",
+        ),
+      )?.href,
+    ).toBe("https://writer.example/mentions?site=42");
     expect(
       discoverWebmention(
         htmlPage(
@@ -316,7 +378,12 @@ describe("Webmention protocol and safe fetching", () => {
     );
     expect(verifyWebmention(response, new URL(target))).toMatchObject({
       status: "verified",
-      entry: { name: "Robin", kind: "reply", body: "The actual reply." },
+      entry: {
+        name: "Robin",
+        kind: "reply",
+        body: "The actual reply.",
+        authorUrl: null,
+      },
     });
     const ordinary = htmlPage(
       source,
@@ -340,6 +407,7 @@ describe("Webmention protocol and safe fetching", () => {
     ]) {
       expect(webUrl(value)).toBeUndefined();
     }
+    expect(webUrl("https://remote.example/" + "é".repeat(700))).toBeUndefined();
     for (const address of [
       "127.0.0.1",
       "10.0.0.1",
@@ -412,6 +480,7 @@ test("outbound sync retries, re-notifies changed and deleted sources, and gates 
   let article = `<div data-webmention-content><a href="${remote}">Link</a></div>`;
   let deleted = false;
   let unavailable = true;
+  let advertisedEndpoint = endpoint;
   let enabled = false;
   const deliveries: {
     endpoint: string;
@@ -438,7 +507,12 @@ test("outbound sync retries, re-notifies changed and deleted sources, and gates 
     }
     if (url.href === target) return htmlPage(url, article, deleted ? 410 : 200);
     if (url.href === remote)
-      return htmlPage(url, "", 200, "<" + endpoint + ">; rel=webmention");
+      return htmlPage(
+        url,
+        "",
+        200,
+        "<" + advertisedEndpoint + ">; rel=webmention",
+      );
     if (url.pathname.startsWith("/comments/")) {
       const response = await commentPermalink(
         new Request(url),
@@ -473,17 +547,71 @@ test("outbound sync retries, re-notifies changed and deleted sources, and gates 
   expect(deliveries.at(-1)?.source).toBe(site + "/comments/" + rootId);
   expect(deliveries).toHaveLength(3);
 
+  const originalArticle = article;
+  advertisedEndpoint = "https://receiver.example/replacement";
   article = "<div data-webmention-content>Revised article with no link.</div>";
+  // Simulate a receiver accepting the withdrawal while completion fails.
+  await db.execute(`CREATE TRIGGER fail_completion BEFORE UPDATE OF processed_revision
+    ON webmention_deliveries WHEN NEW.processed_revision = 'removed'
+    BEGIN SELECT RAISE(FAIL, 'lost completion'); END`);
   await sync();
+  expect(deliveries.at(-1)?.endpoint).toBe(endpoint);
+  await db.execute("DROP TRIGGER fail_completion");
   expect(deliveries.at(-1)?.source).toBe(target);
   expect(deliveries).toHaveLength(4);
   // Add the link back and then delete the source altogether.
-  article = `<div data-webmention-content><a href="${remote}">Restored link</a></div>`;
+  article = originalArticle;
   await sync();
+  expect(deliveries.at(-1)?.endpoint).toBe(advertisedEndpoint);
   deleted = true;
   await sync();
   expect(deliveries.at(-1)?.source).toBe(target);
+  expect(deliveries.at(-1)?.endpoint).toBe(advertisedEndpoint);
   expect(deliveries).toHaveLength(6);
   await sync();
   expect(deliveries).toHaveLength(6);
+});
+
+test("withdraws an attempted delivery even when its first completion write fails", async () => {
+  const remote = "https://receiver.example/article";
+  const firstEndpoint = "https://receiver.example/first";
+  const originalInbox = "https://receiver.example/inbox";
+  const replacementInbox = "https://receiver.example/new-inbox";
+  const marker = `<div data-webmention-content><a href="${remote}">Link</a></div>`;
+  let body = marker;
+  let advertised = firstEndpoint;
+  let redirected = originalInbox;
+  const posts: string[] = [];
+  const fetchPage: typeof fetchPublic = async (
+    url,
+    payload,
+    beforeRedirect,
+  ) => {
+    if (payload !== undefined) {
+      const inbox = url.href === firstEndpoint ? new URL(redirected) : url;
+      if (inbox !== url) await beforeRedirect?.(inbox);
+      posts.push(inbox.href);
+      return htmlPage(inbox, "", 202);
+    }
+    if (url.pathname === "/webmention-sources.txt")
+      return htmlPage(url, "# Zaduma Webmention sources\n" + target);
+    if (url.href === target) return htmlPage(url, body);
+    if (url.href === remote)
+      return htmlPage(url, "", 200, "<" + advertised + ">; rel=webmention");
+    throw new Error("Unexpected URL " + url.href);
+  };
+  await db.execute(`CREATE TRIGGER fail_completion BEFORE UPDATE OF processed_revision
+    ON webmention_deliveries WHEN NEW.processed_revision IS NOT NULL
+    BEGIN SELECT RAISE(FAIL, 'lost completion'); END`);
+  await scanWebmentionSources(db, new URL(site), fetchPage);
+  await deliverWebmentions(db, new URL(site), fetchPage);
+  expect(posts).toEqual([originalInbox]);
+  await db.execute("DROP TRIGGER fail_completion");
+
+  body = "<div data-webmention-content>Unlinked article</div>";
+  advertised = "https://receiver.example/replacement";
+  redirected = replacementInbox;
+  await scanWebmentionSources(db, new URL(site), fetchPage);
+  await deliverWebmentions(db, new URL(site), fetchPage);
+  expect(posts).toEqual([originalInbox, replacementInbox, originalInbox]);
 });

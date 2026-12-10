@@ -191,23 +191,51 @@ export async function submitComment(
     : "missing-parent";
 }
 
+export async function startWebmentionVerification(
+  db: Client,
+  source: string,
+  target: string,
+): Promise<number> {
+  const result = await db.execute({
+    sql: `INSERT INTO webmention_verifications (source, target, request_version)
+      VALUES (?, ?, 1)
+      ON CONFLICT(source, target) DO UPDATE SET request_version = request_version + 1
+      RETURNING request_version`,
+    args: [source, target],
+  });
+  return Number(result.rows[0]!.request_version);
+}
+
+// Both statements run in the same write batch. An authoritative result owns
+// the pair even when a withdrawal arrives before the first comment exists.
+const applyVerification = `UPDATE webmention_verifications SET applied_version = :version
+  WHERE source = :source AND target = :target AND applied_version < :version`;
+const currentVerification = `EXISTS (
+  SELECT 1 FROM webmention_verifications
+  WHERE source = :source AND target = :target AND applied_version = :version
+)`;
+
 export async function saveWebmention(
   db: Client,
   source: string,
   target: LocalTarget,
   entry: ExternalInteraction,
-  checkedAt: number,
+  version: number,
 ): Promise<boolean> {
-  const result = await db.execute({
-    sql:
-      ancestors +
-      `
+  const pair = { source, target: target.url, version };
+  const [applied, saved] = await db.batch(
+    [
+      { sql: applyVerification, args: pair },
+      {
+        sql:
+          ancestors +
+          `
       INSERT INTO comments (
-        id, post_path, parent_id, source_url, target_url, kind, name, author_url, body, created_at, checked_at
+        id, post_path, parent_id, source_url, target_url, kind, name, author_url, body, created_at
       )
       SELECT :id, :post, :parent, :source, :target, :kind, :name, :author, :body,
-        COALESCE(:published, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), :checked
-      WHERE ${availableParent} AND (${queueHasRoom} OR EXISTS (
+        COALESCE(:published, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      WHERE ${currentVerification} AND ${availableParent} AND (${queueHasRoom} OR EXISTS (
         SELECT 1 FROM comments WHERE source_url = :source AND target_url = :target
       ))
       ON CONFLICT(source_url, target_url) DO UPDATE SET
@@ -222,41 +250,42 @@ export async function saveWebmention(
         END,
         name = excluded.name, body = excluded.body, kind = excluded.kind,
         author_url = excluded.author_url, created_at = COALESCE(:published, comments.created_at),
-        checked_at = excluded.checked_at, source_available = 1
-      WHERE comments.checked_at <= excluded.checked_at`,
-    args: {
-      id: crypto.randomUUID(),
-      post: target.postPath,
-      parent: target.parentId,
-      source,
-      target: target.url,
-      kind: entry.kind,
-      name: entry.name,
-      author: entry.authorUrl,
-      body: entry.body,
-      published: entry.published,
-      checked: checkedAt,
-    },
-  });
-  if (result.rowsAffected > 0) return true;
-  // A concurrent verification may already have saved newer data.
-  const newer = await db.execute({
-    sql: "SELECT 1 FROM comments WHERE source_url = ? AND target_url = ? AND checked_at > ?",
-    args: [source, target.url, checkedAt],
-  });
-  return newer.rows.length > 0;
+        source_available = 1`,
+        args: {
+          id: crypto.randomUUID(),
+          post: target.postPath,
+          parent: target.parentId,
+          ...pair,
+          kind: entry.kind,
+          name: entry.name,
+          author: entry.authorUrl,
+          body: entry.body,
+          published: entry.published,
+        },
+      },
+    ],
+    "write",
+  );
+  return applied?.rowsAffected === 0 || saved?.rowsAffected === 1;
 }
 
 export async function retractWebmention(
   db: Client,
   source: string,
   target: string,
-  checkedAt: number,
+  version: number,
 ): Promise<boolean> {
-  const update = await db.execute({
-    sql: `UPDATE comments SET source_available = 0, checked_at = ?
-      WHERE source_url = ? AND target_url = ? AND checked_at <= ?`,
-    args: [checkedAt, source, target, checkedAt],
-  });
-  return update.rowsAffected > 0;
+  const pair = { source, target, version };
+  const [, withdrawn] = await db.batch(
+    [
+      { sql: applyVerification, args: pair },
+      {
+        sql: `UPDATE comments SET source_available = 0
+        WHERE source_url = :source AND target_url = :target AND ${currentVerification}`,
+        args: pair,
+      },
+    ],
+    "write",
+  );
+  return withdrawn?.rowsAffected === 1;
 }

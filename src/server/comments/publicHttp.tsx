@@ -16,7 +16,8 @@ export function webUrl(input: string, base?: string | URL): URL | undefined {
       (url.protocol === "https:" || url.protocol === "http:") &&
       !url.username &&
       !url.password &&
-      !url.port
+      !url.port &&
+      url.href.length <= 4096
     )
       return url;
   } catch {
@@ -161,11 +162,13 @@ async function resolveBeforeDeadline(url: URL, signal: AbortSignal) {
 export async function fetchPublic(
   input: URL,
   payload?: string,
+  beforePostRedirect?: (destination: URL) => Promise<void>,
 ): Promise<PublicResponse> {
   let url = webUrl(input.href);
   const signal = AbortSignal.timeout(8000);
   for (let hop = 0; hop <= 5 && url; hop++) {
     const address = await resolveBeforeDeadline(url, signal);
+    if (hop > 0 && payload !== undefined) await beforePostRedirect?.(url);
     const response = await download(url, address, signal, payload);
     if (!redirectStatuses.has(response.status)) return response;
     const location = response.headers.get("Location");

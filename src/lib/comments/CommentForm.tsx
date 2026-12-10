@@ -17,7 +17,7 @@ interface Props {
   initial: CommentDraft;
   onDraft: (draft: CommentDraft) => void;
   onCancel: () => void;
-  onSubmit: (draft: CommentDraft, id: string) => Promise<void>;
+  onSubmit: (draft: CommentDraft) => Promise<void>;
 }
 
 const highlight = markdown();
@@ -27,14 +27,12 @@ export function CommentForm(props: Props) {
   const [body, setBody] = createSignal(props.initial.body);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
-  let submissionId: string | undefined;
   let nameInput: HTMLInputElement | undefined;
   let textarea: HTMLTextAreaElement | undefined;
 
   onMount(() => (name() ? textarea : nameInput)?.focus());
 
   function updateDraft() {
-    submissionId = undefined;
     setError("");
     props.onDraft({ name: name(), body: body() });
   }
@@ -50,8 +48,7 @@ export function CommentForm(props: Props) {
     setBusy(true);
     setError("");
     try {
-      submissionId ??= crypto.randomUUID();
-      await props.onSubmit({ name: name(), body: body() }, submissionId);
+      await props.onSubmit({ name: name(), body: body() });
     } catch (error_) {
       setError(
         error_ instanceof Error

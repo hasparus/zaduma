@@ -59,7 +59,7 @@ export function PostComments(props: { postPath: string; canonical: string }) {
   const [externalOpen, setExternalOpen] = createSignal(false);
   const [folded, setFolded] = createSignal<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = createSignal<{ subject: string; text: string }>();
-  const drafts = new Map<string, CommentDraft>();
+  const drafts = new Map<string, { draft: CommentDraft; id?: string }>();
   const threads = createMemo(() => groupThreads(comments()));
   const byId = createMemo(
     () => new Map(comments().map((comment) => [comment.id, comment])),
@@ -95,13 +95,16 @@ export function PostComments(props: { postPath: string; canonical: string }) {
     document.getElementById("comment-action-" + id)?.focus();
   }
 
-  async function submit(id: string, subject: string, draft: CommentDraft) {
+  async function submit(subject: string, draft: CommentDraft) {
+    const entry = drafts.get(subject) ?? { draft };
+    entry.id ??= crypto.randomUUID();
+    drafts.set(subject, entry);
     const response = await fetch(endpoint(), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ...draft,
-        id,
+        id: entry.id,
         parentId: subject === "new" ? null : subject,
       }),
     });
@@ -113,6 +116,7 @@ export function PostComments(props: { postPath: string; canonical: string }) {
         error?.message ?? "Could not submit your comment. Try again.",
       );
     }
+    if (drafts.get(subject) !== entry) return;
     drafts.delete(subject);
     if (composing() === subject) closeComposer(subject);
     setNotice({
@@ -132,10 +136,10 @@ export function PostComments(props: { postPath: string; canonical: string }) {
             properties.name ? "Reply to " + properties.name : "Leave a comment"
           }
           isReply={properties.id !== "new"}
-          initial={drafts.get(properties.id) ?? { name: "", body: "" }}
-          onDraft={(draft) => drafts.set(properties.id, draft)}
+          initial={drafts.get(properties.id)?.draft ?? { name: "", body: "" }}
+          onDraft={(draft) => drafts.set(properties.id, { draft })}
           onCancel={() => closeComposer(properties.id)}
-          onSubmit={(draft, id) => submit(id, properties.id, draft)}
+          onSubmit={(draft) => submit(properties.id, draft)}
         />
       </Show>
     );

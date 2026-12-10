@@ -71,11 +71,11 @@ async function rememberSource(db: Client, observed: PublishedSource) {
     ...[...targets].map(([target, revision]) => ({
       sql: `INSERT INTO webmention_deliveries (source, target, revision) VALUES (?, ?, ?)
       ON CONFLICT(source, target) DO UPDATE SET revision = excluded.revision,
-        attempts = 0, next_attempt_at = 0
+        processed_revision = NULL, attempts = 0, next_attempt_at = 0
       WHERE revision != excluded.revision`,
       args: [observed.url, target, revision],
     })),
-    // A link withdrawn before its first delivery needs no notification.
+    // A link withdrawn before any delivery attempt needs no notification.
     ...previous.rows.flatMap(({ target, notified }) =>
       typeof target === "string" &&
       !observed.targets.has(target) &&
@@ -170,6 +170,101 @@ function failure(response: PublicResponse): Error {
   return new Error("Webmention delivery returned HTTP " + response.status);
 }
 
+async function discoverEndpoint(
+  target: URL,
+  site: URL,
+  fetchPage: typeof fetchPublic,
+): Promise<URL | undefined> {
+  const page = await fetchPage(target);
+  if (page.status >= 500 || page.status === 429) throw failure(page);
+  const endpoint = discoverWebmention(page);
+  return endpoint?.origin === site.origin ? undefined : endpoint;
+}
+
+async function rememberRecipient(
+  db: Client,
+  source: URL,
+  target: URL,
+  endpoint: URL,
+) {
+  // Persist the recipient before POST, including when a receiver may accept
+  // the request and its response or the completion write is lost.
+  await db.batch(
+    [
+      {
+        sql: "UPDATE webmention_deliveries SET notified = 1 WHERE source = ? AND target = ?",
+        args: [source.href, target.href],
+      },
+      {
+        sql: `INSERT INTO webmention_recipients (source, target, endpoint) VALUES (?, ?, ?)
+        ON CONFLICT(source, target, endpoint) DO UPDATE SET withdrawn = 0`,
+        args: [source.href, target.href, endpoint.href],
+      },
+    ],
+    "write",
+  );
+}
+
+async function postWebmention(
+  source: URL,
+  target: URL,
+  endpoint: URL,
+  fetchPage: typeof fetchPublic,
+  beforeRedirect?: (destination: URL) => Promise<void>,
+) {
+  const payload = new URLSearchParams({
+    source: source.href,
+    target: target.href,
+  });
+  const response = await fetchPage(
+    endpoint,
+    payload.toString(),
+    beforeRedirect,
+  );
+  if (response.status < 200 || response.status >= 300) throw failure(response);
+}
+
+async function deliveryEndpoints(
+  db: Client,
+  source: URL,
+  target: URL,
+  site: URL,
+  withdrawal: boolean,
+  fetchPage: typeof fetchPublic,
+): Promise<URL[]> {
+  if (withdrawal) {
+    const { rows } = await db.execute({
+      sql: "SELECT endpoint, withdrawn FROM webmention_recipients WHERE source = ? AND target = ? ORDER BY endpoint",
+      args: [source.href, target.href],
+    });
+    if (rows.length > 0) {
+      return rows.flatMap(({ endpoint, withdrawn }) =>
+        withdrawn === 0 && typeof endpoint === "string"
+          ? [new URL(endpoint)]
+          : [],
+      );
+    }
+    // Older deliveries may not have a recorded recipient.
+  }
+  const endpoint = await discoverEndpoint(target, site, fetchPage);
+  if (!endpoint) return [];
+  await rememberRecipient(db, source, target, endpoint);
+  return [endpoint];
+}
+
+async function completeDelivery(
+  db: Client,
+  source: string,
+  target: string,
+  revision: string,
+) {
+  await db.execute({
+    sql: `UPDATE webmention_deliveries SET processed_revision = ?, attempts = 0, next_attempt_at = 0
+      WHERE source = ? AND target = ? AND revision = ?`,
+    args: [revision, source, target, revision],
+  });
+}
+
 export async function deliverWebmentions(
   db: Client,
   site: URL,
@@ -193,15 +288,6 @@ export async function deliverWebmentions(
       typeof revision !== "string"
     )
       continue;
-    const sourceUrl = webUrl(source);
-    const targetUrl = webUrl(target);
-    if (
-      !sourceUrl ||
-      !targetUrl ||
-      sourceUrl.origin !== site.origin ||
-      targetUrl.origin === site.origin
-    )
-      continue;
     const retry = Math.min(
       86_400_000,
       60_000 * 2 ** Math.min(11, Number(attempts)),
@@ -212,6 +298,18 @@ export async function deliverWebmentions(
       args: [Date.now() + retry, source, target, revision, Date.now()],
     });
     if (claim.rowsAffected !== 1) continue;
+
+    const sourceUrl = webUrl(source);
+    const targetUrl = webUrl(target);
+    if (
+      !sourceUrl ||
+      !targetUrl ||
+      sourceUrl.origin !== site.origin ||
+      targetUrl.origin === site.origin
+    ) {
+      await completeDelivery(db, source, target, revision);
+      continue;
+    }
 
     try {
       const page = await observeSource(sourceUrl, site, fetchPage);
@@ -225,23 +323,41 @@ export async function deliverWebmentions(
         continue;
       }
 
-      const targetPage = await fetchPage(targetUrl);
-      if (targetPage.status >= 500 || targetPage.status === 429)
-        throw failure(targetPage);
-      const endpoint = discoverWebmention(targetPage);
-      let notified = 0;
-      if (endpoint && endpoint.origin !== site.origin) {
-        const payload = new URLSearchParams({ source, target }).toString();
-        const response = await fetchPage(endpoint, payload);
-        if (response.status < 200 || response.status >= 300)
-          throw failure(response);
-        notified = 1;
+      const withdrawal = revision === removed;
+      const endpoints = await deliveryEndpoints(
+        db,
+        sourceUrl,
+        targetUrl,
+        site,
+        withdrawal,
+        fetchPage,
+      );
+      let delivered = true;
+      for (const endpoint of endpoints) {
+        try {
+          await postWebmention(
+            sourceUrl,
+            targetUrl,
+            endpoint,
+            fetchPage,
+            withdrawal
+              ? undefined
+              : (destination) =>
+                  rememberRecipient(db, sourceUrl, targetUrl, destination),
+          );
+          if (withdrawal) {
+            await db.execute({
+              sql: "UPDATE webmention_recipients SET withdrawn = 1 WHERE source = ? AND target = ? AND endpoint = ?",
+              args: [source, target, endpoint.href],
+            });
+          }
+        } catch (error) {
+          delivered = false;
+          report?.(error);
+        }
       }
-      await db.execute({
-        sql: `UPDATE webmention_deliveries SET processed_revision = ?, notified = max(notified, ?),
-          attempts = 0, next_attempt_at = 0 WHERE source = ? AND target = ? AND revision = ?`,
-        args: [revision, notified, source, target, revision],
-      });
+      if (!delivered) continue;
+      await completeDelivery(db, source, target, revision);
     } catch (error) {
       report?.(error);
     }

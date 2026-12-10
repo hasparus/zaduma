@@ -5,7 +5,12 @@ import { articleUrl, commentIdPattern } from "../../lib/comments/urls";
 import { fetchPublic, webUrl } from "./publicHttp";
 import { readSmallBody } from "./requestBody";
 import type { LocalTarget } from "./store";
-import { retractWebmention, saveWebmention, visibleComment } from "./store";
+import {
+  retractWebmention,
+  saveWebmention,
+  startWebmentionVerification,
+  visibleComment,
+} from "./store";
 import { isHtml, verifyWebmention } from "./webmentionHtml";
 
 function reply(status: number, message: string): Response {
@@ -52,7 +57,8 @@ async function takeLimit(db: Client, host: string, window: number) {
       SELECT bucket, :window, 1 FROM buckets
       WHERE NOT EXISTS (
         SELECT 1 FROM webmention_limits AS usage JOIN buckets USING (bucket)
-        WHERE usage.window = :window AND usage.requests >= buckets.quota
+        WHERE usage.window > :window
+          OR (usage.window = :window AND usage.requests >= buckets.quota)
       )
       ON CONFLICT(bucket) DO UPDATE SET
         requests = CASE WHEN window = excluded.window THEN requests + 1 ELSE 1 END,
@@ -68,6 +74,7 @@ export async function receiveWebmention(
   posts: ReadonlySet<string>,
   site: string,
   fetchPage = fetchPublic,
+  now = Date.now,
 ): Promise<Response> {
   if (request.method !== "POST") {
     return new Response("Send source and target by POST.", {
@@ -99,8 +106,7 @@ export async function receiveWebmention(
   const local = await localTarget(db, posts, site, target);
   if (!local) return reply(400, "This target does not accept Webmentions.");
 
-  const checkedAt = Date.now();
-  const window = Math.floor(checkedAt / 3_600_000);
+  const window = Math.floor(now() / 3_600_000);
   if (!(await takeLimit(db, source.hostname, window))) {
     return new Response("Too many Webmentions. Try again later.", {
       status: 429,
@@ -112,6 +118,7 @@ export async function receiveWebmention(
     args: [window - 1],
   });
 
+  const version = await startWebmentionVerification(db, source.href, local.url);
   let page;
   try {
     page = await fetchPage(source);
@@ -136,7 +143,7 @@ export async function receiveWebmention(
   if (verification.status === "fragment-mismatch")
     return reply(400, "The source does not link to the requested fragment.");
   if (verification.status === "unlinked") {
-    return (await retractWebmention(db, source.href, local.url, checkedAt))
+    return (await retractWebmention(db, source.href, local.url, version))
       ? reply(200, "Webmention withdrawn.")
       : reply(400, "The source does not link to the target.");
   }
@@ -145,7 +152,7 @@ export async function receiveWebmention(
     source.href,
     local,
     verification.entry,
-    checkedAt,
+    version,
   ))
     ? reply(200, "Webmention verified.")
     : reply(429, "This discussion cannot accept another Webmention right now.");

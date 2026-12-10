@@ -114,3 +114,90 @@ test("comments stay disabled on the Markdown cheat sheet", async ({ page }) => {
   await expect(page.getByRole("region", { name: "Comments" })).toHaveCount(0);
   await expect(page.locator('link[rel="webmention"]')).toHaveCount(0);
 });
+
+test("reopening a draft preserves its retry ID and newer edits survive a late response", async ({
+  page,
+}) => {
+  const postPath = "/features/comments/";
+  const rootId = "11111111-1111-4111-8111-111111111111";
+  const entry: PublicComment = {
+    id: rootId,
+    parentId: null,
+    name: "Mira",
+    html:
+      "<ul><li>Map<ul><li>Compass</li></ul></li></ul><pre><code>" +
+      "x".repeat(220) +
+      "</code></pre>",
+    createdAt: "2026-07-08T10:00:00Z",
+    sourceUrl: commentUrl(SITE_URL, rootId),
+    targetUrl: articleUrl(SITE_URL, postPath),
+    external: false,
+    kind: "reply",
+    authorUrl: null,
+  };
+  const ids: string[] = [];
+  const retryStarted = Promise.withResolvers<boolean>();
+  const finishRetry = Promise.withResolvers<boolean>();
+  await page.route("**/api/comments?**", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({ json: { comments: [entry] } });
+      return;
+    }
+    const { id } = route.request().postDataJSON() as { id: string };
+    ids.push(id);
+    if (ids.length === 1) {
+      await route.fulfill({ status: 503, json: { message: "Try again." } });
+      return;
+    }
+    if (ids.length === 2) {
+      retryStarted.resolve(true);
+      await finishRetry.promise;
+    }
+    await route.fulfill({ status: 201, json: { status: "pending" } });
+  });
+
+  await page.goto(postPath);
+  const discussion = page.getByRole("region", { name: "Comments" });
+  await discussion.scrollIntoViewIfNeeded();
+  await expect(discussion.locator("ul ul")).toHaveCSS(
+    "list-style-type",
+    "disc",
+  );
+  await expect(discussion.locator("pre code")).toHaveCSS(
+    "white-space",
+    "pre-wrap",
+  );
+  const open = discussion.getByRole("button", { name: "Leave a comment" });
+  const form = discussion.getByRole("form", { name: "Leave a comment" });
+  const body = form.getByLabel("Comment", { exact: true });
+  const submit = form.getByRole("button", { name: "Submit comment" });
+  await open.click();
+  await form.getByLabel("Name", { exact: true }).fill("Guest");
+  await body.fill("Original draft");
+  await submit.click();
+  await expect(form.getByRole("alert")).toHaveText("Try again.");
+
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await open.click();
+  await expect(body).toHaveValue("Original draft");
+  await submit.click();
+  await retryStarted.promise;
+  expect(ids[1]).toBe(ids[0]);
+
+  await discussion.getByRole("button", { name: "Reply to Mira" }).click();
+  await open.click();
+  await body.fill("Newer draft");
+  const response = page.waitForResponse(
+    (result) =>
+      result.request().method() === "POST" &&
+      result.url().includes("/api/comments?"),
+  );
+  finishRetry.resolve(true);
+  await response;
+  await expect(body).toHaveValue("Newer draft");
+  await submit.click();
+  await expect(
+    discussion.getByText("Comment submitted for review."),
+  ).toBeVisible();
+  expect(ids[2]).not.toBe(ids[1]);
+});

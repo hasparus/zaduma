@@ -16,7 +16,14 @@ async function sync(): Promise<void> {
       env.GITHUB_EVENT_NAME ?? "",
     );
   if (!production || env.COMMENTS_ENABLED !== "true") return;
-  if (!env.COMMENTS_DATABASE_URL || !env.COMMENTS_DATABASE_AUTH_TOKEN) return;
+  if (!env.COMMENTS_DATABASE_URL)
+    throw new Error(
+      "COMMENTS_DATABASE_URL is required for production Webmentions",
+    );
+  if (!env.COMMENTS_DATABASE_AUTH_TOKEN)
+    throw new Error(
+      "COMMENTS_DATABASE_AUTH_TOKEN is required for production Webmentions",
+    );
 
   const db = createClient({
     url: env.COMMENTS_DATABASE_URL,

@@ -29,7 +29,6 @@ jobs:
           cache: "pnpm"
       - run: pnpm install --frozen-lockfile
       - run: pnpm webmentions:sync
-        continue-on-error: true
         env:
           COMMENTS_ENABLED: ${{ vars.COMMENTS_ENABLED }}
           COMMENTS_DATABASE_URL: ${{ secrets.COMMENTS_DATABASE_URL }}
