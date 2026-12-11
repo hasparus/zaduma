@@ -46,6 +46,10 @@ export interface PostFrontmatter {
    * }
    */
   readingTime: ReadTimeResults;
+  /** Enables comments on this post when the site has comments enabled. */
+  comments?: boolean;
+  /** Publishes a comments demo only in builds with comments enabled. */
+  requiresComments?: boolean;
   /** Hidden in PROD, visible in dev. */
   draft?: boolean;
   /** Never rendered, including in dev. */

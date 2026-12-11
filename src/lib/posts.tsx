@@ -1,4 +1,5 @@
 import type { MDXInstance } from "astro";
+import { COMMENTS_ENABLED } from "astro:env/server";
 
 import type { PostFrontmatter } from "../types";
 
@@ -21,8 +22,10 @@ const sourceOf = new Map(
 /** Posts visible in this build, newest first. */
 export const visiblePosts: readonly MDXInstance<PostFrontmatter>[] =
   Object.values(postModules)
-    .filter((post) =>
-      isPostVisible(post.frontmatter, { isProd: import.meta.env.PROD }),
+    .filter(
+      (post) =>
+        isPostVisible(post.frontmatter, { isProd: import.meta.env.PROD }) &&
+        (!post.frontmatter.requiresComments || COMMENTS_ENABLED === "true"),
     )
     .sort(
       (a, b) =>

@@ -10,13 +10,14 @@ import type { ShikiTransformer } from "shiki";
 
 import { rehypePlugins, remarkPlugins } from "./src/build-time";
 import { getHiddenPostPaths } from "./src/build-time/hiddenPostPaths";
+import { SITE_URL } from "./src/lib/siteMeta";
 
 const __filename = fileURLToPath(import.meta.url);
 
 const __dirname = dirname(__filename);
 
-const hostname = "zaduma.vercel.app";
-const site = `https://${hostname}/`;
+const site = SITE_URL;
+const { hostname } = new URL(site);
 
 const stripTrailingSlash = (path: string) => path.replace(/\/+$/, "") || "/";
 
@@ -29,6 +30,11 @@ export default defineConfig({
   site,
   env: {
     schema: {
+      COMMENTS_ENABLED: envField.string({
+        context: "server",
+        access: "public",
+        optional: true,
+      }),
       OG_IMAGE_SECRET: envField.string({
         context: "server",
         access: "secret",
