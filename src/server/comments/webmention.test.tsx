@@ -58,6 +58,7 @@ beforeEach(async () => {
     "002-webmentions.sql",
     "003-webmention-state.sql",
     "004-webmention-verification-expiry.sql",
+    "005-native-comment-rate-limit.sql",
   ]) {
     await db.executeMultiple(
       readFileSync(
@@ -108,6 +109,8 @@ async function native(
     postPath,
     { id, parentId, body, name: "Reader & writer" },
     site,
+    "test-reader",
+    3_600_000,
   );
 }
 
@@ -661,4 +664,57 @@ test("withdraws an attempted delivery even when its first completion write fails
   await scanWebmentionSources(db, new URL(site), fetchPage);
   await deliverWebmentions(db, new URL(site), fetchPage);
   expect(posts).toEqual([originalInbox, replacementInbox, originalInbox]);
+});
+
+test("withdraws a moved article’s old link without publishing from its redirected URL", async () => {
+  const remote = "https://receiver.example/article";
+  const endpoint = "https://receiver.example/inbox";
+  const replacement = site + "/new-article/";
+  const newLink = "https://receiver.example/another-article";
+  let moved = false;
+  let keepsLink = true;
+  const deliveries: string[] = [];
+  const fetchPage = async (url: URL, payload?: string) => {
+    if (payload !== undefined) {
+      deliveries.push(new URLSearchParams(payload).get("source") ?? "");
+      return htmlPage(url, "", 202);
+    }
+    if (url.pathname === "/webmention-sources.txt")
+      return htmlPage(
+        url,
+        "# Zaduma Webmention sources\n" + (moved ? "" : target),
+      );
+    if (url.href === target) {
+      const link = keepsLink ? `<a href="${remote}">Link</a>` : "";
+      return moved
+        ? htmlPage(replacement, link + `<a href="${newLink}">Another link</a>`)
+        : htmlPage(url, "<div data-webmention-content>" + link + "</div>");
+    }
+    if (url.href === remote)
+      return htmlPage(url, "", 200, "<" + endpoint + ">; rel=webmention");
+    throw new Error("Unexpected URL " + url.href);
+  };
+  const sync = async () => {
+    await scanWebmentionSources(db, new URL(site), fetchPage);
+    await deliverWebmentions(db, new URL(site), fetchPage);
+  };
+  await sync();
+  expect(deliveries).toEqual([target]);
+  moved = true;
+  await sync();
+  expect(deliveries).toEqual([target]);
+  const retired = await db.execute(
+    "SELECT target, revision FROM webmention_deliveries",
+  );
+  expect(retired.rows).toHaveLength(1);
+  expect(retired.rows[0]).toMatchObject({
+    target: remote,
+    revision: "unpublished",
+  });
+
+  keepsLink = false;
+  await sync();
+  expect(deliveries).toEqual([target, target]);
+  await sync();
+  expect(deliveries).toHaveLength(2);
 });

@@ -9,8 +9,9 @@ import type { PublicResponse } from "./publicHttp";
 import { discoverWebmention, isHtml } from "./webmentionHtml";
 
 const removed = "removed";
+const unpublished = "unpublished";
 
-interface PublishedSource {
+interface ObservedSource {
   url: string;
   revision: string;
   targets: Set<string>;
@@ -19,10 +20,10 @@ interface PublishedSource {
 async function observeSource(
   source: URL,
   site: URL,
+  mayPublish: boolean,
   fetchPage: typeof fetchPublic,
-): Promise<PublishedSource | undefined> {
+): Promise<ObservedSource | undefined> {
   const page = await fetchPage(source);
-  if (page.url.origin !== site.origin) return;
   if (page.status === 404 || page.status === 410) {
     return { url: source.href, revision: removed, targets: new Set() };
   }
@@ -30,56 +31,77 @@ async function observeSource(
 
   const $ = load(page.body);
   const marker = $("[data-webmention-content]").first();
-  if (marker.length === 0) return;
-  const targets = new Set<string>();
-  const markup = marker.html() ?? "";
+  // A retired URL can redirect to a page outside the publishing template.
+  // Read its links to decide withdrawals without treating it as a new source.
+  if (marker.length === 0 && page.url.href === source.href) return;
+  const canonicalPath = (url: URL) => url.pathname.replace(/\/+$/, "");
+  const canPublish =
+    mayPublish &&
+    page.url.origin === site.origin &&
+    canonicalPath(page.url) === canonicalPath(source) &&
+    marker.length > 0;
+  const baseHref = $("base[href]").first().attr("href");
+  const base = (baseHref && webUrl(baseHref, page.url)) || page.url;
+  $("script, template").remove();
+  const links = canPublish
+    ? marker.find("a[href], area[href]")
+    : $("a[href], area[href], link[href]");
+  const hrefs = links.toArray().map((node) => $(node).attr("href"));
   const replyTo = $(".h-entry .u-in-reply-to[href]").first().attr("href");
-  const links = marker
-    .find("a[href], area[href]")
-    .toArray()
-    .map((node) => $(node).attr("href"));
-  for (const href of [...links, replyTo]) {
-    const target = href ? webUrl(href, page.url) : undefined;
+  const targets = new Set<string>();
+  for (const href of [...hrefs, replyTo]) {
+    const target = href ? webUrl(href, base) : undefined;
     if (target && target.origin !== site.origin) targets.add(target.href);
   }
 
   return {
     url: source.href,
-    revision: createHash("sha256")
-      .update(markup)
-      .update("\0" + (replyTo ?? ""))
-      .digest("hex"),
+    revision: canPublish
+      ? createHash("sha256")
+          .update(marker.html() ?? "")
+          .update("\0" + (replyTo ?? ""))
+          .digest("hex")
+      : unpublished,
     targets,
   };
 }
 
-async function rememberSource(db: Client, observed: PublishedSource) {
+function revisionForTarget(observed: ObservedSource, target: string): string {
+  return observed.targets.has(target) ? observed.revision : removed;
+}
+
+async function rememberSource(db: Client, observed: ObservedSource) {
   const previous = await db.execute({
     sql: "SELECT target, notified FROM webmention_deliveries WHERE source = ?",
     args: [observed.url],
   });
   const targets = new Map(
-    [...observed.targets].map((target) => [target, observed.revision]),
+    observed.revision === unpublished
+      ? []
+      : [...observed.targets].map((target) => [target, observed.revision]),
   );
   for (const { target, notified } of previous.rows) {
-    if (typeof target === "string" && !targets.has(target) && notified === 1) {
-      targets.set(target, removed);
+    if (typeof target === "string" && notified === 1) {
+      targets.set(target, revisionForTarget(observed, target));
     }
   }
 
   const updates = [
     ...[...targets].map(([target, revision]) => ({
-      sql: `INSERT INTO webmention_deliveries (source, target, revision) VALUES (?, ?, ?)
+      sql: `INSERT INTO webmention_deliveries (source, target, revision, processed_revision) VALUES (?, ?, ?, ?)
       ON CONFLICT(source, target) DO UPDATE SET revision = excluded.revision,
-        processed_revision = NULL, attempts = 0, next_attempt_at = 0
+        processed_revision = excluded.processed_revision, attempts = 0, next_attempt_at = 0
       WHERE revision != excluded.revision`,
-      args: [observed.url, target, revision],
+      args: [
+        observed.url,
+        target,
+        revision,
+        revision === unpublished ? revision : null,
+      ],
     })),
-    // A link withdrawn before any delivery attempt needs no notification.
+    // Discard work for links that never reached an inbox.
     ...previous.rows.flatMap(({ target, notified }) =>
-      typeof target === "string" &&
-      !observed.targets.has(target) &&
-      notified === 0
+      typeof target === "string" && !targets.has(target) && notified === 0
         ? [
             {
               sql: "DELETE FROM webmention_deliveries WHERE source = ? AND target = ? AND notified = 0",
@@ -155,9 +177,13 @@ export async function scanWebmentionSources(
               ON CONFLICT(url) DO UPDATE SET checked_at = excluded.checked_at`,
             args: [href, Date.now()],
           });
-          const observed = await observeSource(url, site, fetchPage);
-          if (observed && (eligible.has(href) || observed.revision === removed))
-            await rememberSource(db, observed);
+          const observed = await observeSource(
+            url,
+            site,
+            eligible.has(href),
+            fetchPage,
+          );
+          if (observed) await rememberSource(db, observed);
         } catch (error) {
           report?.(error);
         }
@@ -312,12 +338,11 @@ export async function deliverWebmentions(
     }
 
     try {
-      const page = await observeSource(sourceUrl, site, fetchPage);
+      const mayPublish =
+        articles.has(source) || sourceUrl.pathname.startsWith("/comments/");
+      const page = await observeSource(sourceUrl, site, mayPublish, fetchPage);
       if (!page) continue;
-      const isComment = sourceUrl.pathname.startsWith("/comments/");
-      if (page.revision !== removed && !isComment && !articles.has(source))
-        continue;
-      const current = page.targets.has(target) ? page.revision : removed;
+      const current = revisionForTarget(page, target);
       if (current !== revision) {
         await rememberSource(db, page);
         continue;

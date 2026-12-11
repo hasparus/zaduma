@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { readFileSync } from "node:fs";
 
 import { handleComments } from "./handler";
+import type { CommentSubmission } from "./store";
 
 const origin = "https://blog.example";
 const post = "/why-dragon";
@@ -19,6 +20,15 @@ let db: ReturnType<typeof createClient>;
 beforeEach(async () => {
   db = createClient({ url: "file::memory:" });
   await db.executeMultiple(migration);
+  await db.executeMultiple(
+    readFileSync(
+      new URL(
+        "../../../migrations/005-native-comment-rate-limit.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
   await db.executeMultiple(
     readFileSync(
       new URL("../../../migrations/002-webmentions.sql", import.meta.url),
@@ -114,5 +124,77 @@ describe("comments endpoint", () => {
         origin + "/api/comments?post=/another-post",
       ),
     ).toBe(409);
+  });
+
+  test("limits new posts and replies per client across discussions, while allowing exact retries", async () => {
+    const start = 3_600_000;
+    const client = "2001:db8:1234:1::1";
+    const original = {
+      id: crypto.randomUUID(),
+      parentId: null,
+      name: "Reader",
+      body: "A comment.",
+    };
+    function postComment(
+      draft: CommentSubmission,
+      address: string,
+      now = start,
+      url = endpoint,
+    ) {
+      const request = new Request(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(draft),
+      });
+      request.headers.set("Origin", origin);
+      return handleComments(request, db, allowed, origin, {
+        trustedAddress: address,
+        now: () => now,
+      });
+    }
+
+    const first = await postComment(original, client);
+    expect(first.status).toBe(201);
+    const replies = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        postComment(
+          { ...original, id: crypto.randomUUID(), parentId: original.id },
+          client,
+        ),
+      ),
+    );
+    expect(replies.filter(({ status }) => status === 201)).toHaveLength(9);
+    expect(replies.filter(({ status }) => status === 429)).toHaveLength(1);
+    expect(await visible()).toHaveLength(10);
+
+    const draft = { ...original, id: crypto.randomUUID() };
+    const rotated = "2001:db8:1234:1::2";
+    const limited = await postComment(
+      draft,
+      rotated,
+      start + 5000,
+      origin + "/api/comments?post=/another-post",
+    );
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("Retry-After")).toBe("895");
+    expect(limited.headers.get("Cache-Control")).toBe("no-store");
+    const replay = await postComment(original, rotated);
+    expect(replay.status).toBe(201);
+    const conflict = await postComment(
+      { ...original, body: "Different content." },
+      rotated,
+    );
+    expect(conflict.status).toBe(409);
+    const otherClient = await postComment(
+      { ...draft, id: crypto.randomUUID() },
+      "2001:db8:1234:2::1",
+    );
+    expect(otherClient.status).toBe(201);
+    const afterExpiry = await postComment(
+      draft,
+      rotated,
+      start + 15 * 60 * 1000,
+    );
+    expect(afterExpiry.status).toBe(201);
   });
 });

@@ -136,33 +136,69 @@ export async function visibleComment(
     : undefined;
 }
 
+const nativeSubmissionQuota = 10;
+const nativeSubmissionWindow = 15 * 60 * 1000;
+const deleteExpiredNativeSubmissions =
+  "DELETE FROM native_comment_submissions WHERE expires_at <= ?";
+const nativeSubmissionBudget =
+  "FROM native_comment_submissions WHERE bucket = :bucket AND expires_at > :received";
+
+export async function expireNativeCommentSubmissions(
+  db: Client,
+  now = Date.now(),
+) {
+  await db.execute({ sql: deleteExpiredNativeSubmissions, args: [now] });
+}
+
 export async function submitComment(
   db: Client,
   postPath: string,
   draft: CommentSubmission,
   site: string,
-): Promise<"accepted" | "missing-parent" | "conflict"> {
-  const result = await db.execute({
-    sql:
-      ancestors +
-      `
+  bucket: string,
+  received: number,
+): Promise<"accepted" | "missing-parent" | "conflict" | { retryAt: number }> {
+  const [, inserted, , limit] = await db.batch(
+    [
+      { sql: deleteExpiredNativeSubmissions, args: [received] },
+      {
+        sql:
+          ancestors +
+          `
     INSERT INTO comments (id, post_path, parent_id, name, body, status, target_url)
     SELECT :id, :post, :parent, :name, :body, 'visible',
       COALESCE((SELECT source_url FROM comments WHERE id = :parent AND post_path = :post), :target)
     WHERE ${availableParent}
+      AND (SELECT count(*) ${nativeSubmissionBudget}) < :quota
     ON CONFLICT(id) DO NOTHING`,
-    args: {
-      post: postPath,
-      id: draft.id,
-      parent: draft.parentId,
-      name: draft.name,
-      body: draft.body,
-      target: draft.parentId
-        ? commentUrl(site, draft.parentId)
-        : articleUrl(site, postPath),
-    },
-  });
-  if (result.rowsAffected === 1) return "accepted";
+        args: {
+          post: postPath,
+          id: draft.id,
+          parent: draft.parentId,
+          name: draft.name,
+          body: draft.body,
+          target: draft.parentId
+            ? commentUrl(site, draft.parentId)
+            : articleUrl(site, postPath),
+          bucket,
+          received,
+          quota: nativeSubmissionQuota,
+        },
+      },
+      {
+        // Charge only a new comment inserted by the previous statement in this write batch.
+        sql: `INSERT INTO native_comment_submissions (comment_id, bucket, expires_at)
+          SELECT ?, ?, ? WHERE changes() = 1`,
+        args: [draft.id, bucket, received + nativeSubmissionWindow],
+      },
+      {
+        sql: `SELECT min(expires_at) AS retry_at ${nativeSubmissionBudget} HAVING count(*) >= :quota`,
+        args: { bucket, received, quota: nativeSubmissionQuota },
+      },
+    ],
+    "write",
+  );
+  if (inserted?.rowsAffected === 1) return "accepted";
 
   const duplicates = await db.execute({
     sql: "SELECT post_path, parent_id, name, body, source_url FROM comments WHERE id = ?",
@@ -179,7 +215,8 @@ export async function submitComment(
       : "conflict";
   }
 
-  return "missing-parent";
+  const retryAt = limit?.rows[0]?.retry_at;
+  return typeof retryAt === "number" ? { retryAt } : "missing-parent";
 }
 
 interface Verification {

@@ -19,6 +19,10 @@ needs a verified backlink before it can appear again. Native comments have
 permalinks at `/comments/<id>`, and the Webmention endpoint is
 `/api/webmention`.
 
+Native comments and replies share a rolling limit of 10 new submissions per 15
+minutes from the same IP address (IPv6 /64). Successful retries keep their
+original submission ID and do not consume another slot.
+
 ## Outgoing Webmentions
 
 Set the Actions repository variable `COMMENTS_ENABLED` to `true` and add

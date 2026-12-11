@@ -1,4 +1,7 @@
 import type { Client } from "@libsql/client";
+import ipaddr from "ipaddr.js";
+import { createHash } from "node:crypto";
+import { isIP } from "node:net";
 
 import { commentIdPattern } from "../../lib/comments/urls";
 import { SITE_URL } from "../../lib/siteMeta";
@@ -48,11 +51,26 @@ function problem(
   );
 }
 
+function clientBucket(address: string | null | undefined): string {
+  if (!address || !isIP(address)) return "unidentified";
+  const ip = ipaddr.process(address);
+  // Treat an IPv6 /64 as one client so address rotation does not reset its budget.
+  const key =
+    ip.kind() === "ipv6"
+      ? Buffer.from(ip.toByteArray().slice(0, 8)).toString("hex")
+      : ip.toString();
+  return createHash("sha256").update(key).digest("hex");
+}
+
 export async function handleComments(
   request: Request,
   db: Client,
   allowedPosts: ReadonlySet<string>,
   site = SITE_URL,
+  {
+    trustedAddress,
+    now = Date.now,
+  }: { trustedAddress?: string | null; now?: () => number } = {},
 ): Promise<Response> {
   const url = new URL(request.url);
   const post = url.searchParams.get("post");
@@ -96,7 +114,23 @@ export async function handleComments(
   if (!submission)
     return problem(400, "Enter a name and a comment within the length limits.");
 
-  switch (await submitComment(db, post, submission, site)) {
+  const received = now();
+  const result = await submitComment(
+    db,
+    post,
+    submission,
+    site,
+    clientBucket(trustedAddress),
+    received,
+  );
+  if (typeof result === "object") {
+    const seconds = Math.max(1, Math.ceil((result.retryAt - received) / 1000));
+    return problem(429, "Too many comments. Please try again later.", {
+      "Retry-After": String(seconds),
+    });
+  }
+
+  switch (result) {
     case "accepted":
       return Response.json(
         { status: "accepted" },
