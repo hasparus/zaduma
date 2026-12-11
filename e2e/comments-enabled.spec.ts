@@ -40,12 +40,25 @@ test("the enabled post uses one discussion and advertises the receiver", async (
   ];
   await page.route("**/api/comments?**", async (route) => {
     if (route.request().method() === "POST") {
-      expect(route.request().postDataJSON()).toMatchObject({
+      const payload = route.request().postDataJSON() as { id: string };
+      expect(payload).toMatchObject({
         parentId: rootId,
         name: "Guest",
         body: "**I tried it.**",
       });
-      await route.fulfill({ status: 201, json: { status: "pending" } });
+      entries.push({
+        id: payload.id,
+        parentId: rootId,
+        name: "Guest",
+        html: "<p><strong>I tried it.</strong></p>",
+        createdAt: "2026-07-10T10:00:00Z",
+        sourceUrl: commentUrl(SITE_URL, payload.id),
+        targetUrl: rootUrl,
+        external: false,
+        kind: "reply",
+        authorUrl: null,
+      });
+      await route.fulfill({ status: 201, json: { status: "accepted" } });
       return;
     }
     await route.fulfill({ json: { comments: entries } });
@@ -87,11 +100,30 @@ test("the enabled post uses one discussion and advertises the receiver", async (
 
   await discussion.getByRole("button", { name: "Reply to Mira" }).click();
   const reply = discussion.getByRole("form", { name: "Reply to Mira" });
+  const guestName = reply.getByLabel("Name", { exact: true });
+  const replyBody = reply.getByLabel("Reply", { exact: true });
+  await expect(guestName).toHaveAttribute("placeholder", "Your name");
+  await expect(guestName).toHaveCSS("border-bottom-width", "0px");
+  await expect(replyBody).toHaveAccessibleDescription("markdown supported");
+  await expect(
+    reply.getByRole("button", { name: "Submit reply" }).locator("svg"),
+  ).toBeVisible();
+  const offsets = await reply
+    .locator("textarea, input")
+    .evaluateAll((fields) =>
+      fields.map(
+        (field) =>
+          field.getBoundingClientRect().left +
+          Number.parseFloat(getComputedStyle(field).paddingLeft),
+      ),
+    );
+  expect(offsets[0]).toBe(offsets[1]);
   await reply.getByLabel("Name", { exact: true }).fill("Guest");
   await reply.getByLabel("Reply", { exact: true }).fill("**I tried it.**");
   await reply.getByRole("button", { name: "Submit reply" }).click();
+  await expect(discussion.getByText("Reply submitted.")).toBeVisible();
   await expect(
-    discussion.getByText("Reply submitted for review."),
+    discussion.getByText("I tried it.", { exact: true }),
   ).toBeVisible();
   await discussion
     .getByRole("button", { name: "Respond on your own website" })
@@ -103,7 +135,7 @@ test("the enabled post uses one discussion and advertises the receiver", async (
   await form.getByRole("button", { name: "Submit link" }).click();
   const responseUrl = form.getByLabel("Response URL");
   await expect(responseUrl).toHaveCSS("font-size", "14px");
-  await expect(form.getByRole("status")).toContainText("held for review");
+  await expect(form.getByRole("status")).toContainText("Link checked.");
 });
 
 test("comments stay disabled on the Markdown cheat sheet", async ({ page }) => {
@@ -153,7 +185,7 @@ test("reopening a draft preserves its retry ID and newer edits survive a late re
       retryStarted.resolve(true);
       await finishRetry.promise;
     }
-    await route.fulfill({ status: 201, json: { status: "pending" } });
+    await route.fulfill({ status: 201, json: { status: "accepted" } });
   });
 
   await page.goto(postPath);
@@ -196,8 +228,6 @@ test("reopening a draft preserves its retry ID and newer edits survive a late re
   await response;
   await expect(body).toHaveValue("Newer draft");
   await submit.click();
-  await expect(
-    discussion.getByText("Comment submitted for review."),
-  ).toBeVisible();
+  await expect(discussion.getByText("Comment submitted.")).toBeVisible();
   expect(ids[2]).not.toBe(ids[1]);
 });

@@ -17,7 +17,11 @@ import {
 } from "./publicHttp";
 import type { PublicResponse } from "./publicHttp";
 import { receiveWebmention } from "./receiveWebmention";
-import { listVisibleComments, submitComment } from "./store";
+import {
+  expireWebmentionVerifications,
+  listVisibleComments,
+  submitComment,
+} from "./store";
 import { discoverWebmention, verifyWebmention } from "./webmentionHtml";
 
 const site = "https://blog.example";
@@ -53,6 +57,7 @@ beforeEach(async () => {
     "001-comments.sql",
     "002-webmentions.sql",
     "003-webmention-state.sql",
+    "004-webmention-verification-expiry.sql",
   ]) {
     await db.executeMultiple(
       readFileSync(
@@ -116,7 +121,7 @@ function permalink(id: string) {
 }
 
 describe("Webmention receiving", () => {
-  test("verifies and deduplicates MF2 replies, re-moderates edits, and withdraws a removed link", async () => {
+  test("publishes verified Webmentions and edits immediately and respects owner removals", async () => {
     const make = (body: string) =>
       htmlPage(
         source,
@@ -130,14 +135,12 @@ describe("Webmention receiving", () => {
     const first = make("A verified reply.");
     expect(await receive(first)).toBe(200);
     expect(await receive(first)).toBe(200);
-    expect(await listVisibleComments(db, postPath, site)).toEqual([]);
+    expect(await listVisibleComments(db, postPath, site)).toHaveLength(1);
 
     const rows = await db.execute("SELECT id FROM comments");
     expect(rows.rows).toHaveLength(1);
     const id = rows.rows[0]?.id;
     if (typeof id !== "string") throw new Error("Missing stored comment");
-    await publish(id);
-
     const [external] = await listVisibleComments(db, postPath, site);
     expect(external).toMatchObject({
       kind: "reply",
@@ -150,6 +153,14 @@ describe("Webmention receiving", () => {
     expect(await receive(first)).toBe(200);
     expect(await listVisibleComments(db, postPath, site)).toHaveLength(1);
     expect(await receive(make("An updated reply."))).toBe(200);
+    expect(await listVisibleComments(db, postPath, site)).toMatchObject([
+      { html: "<p>An updated reply.</p>" },
+    ]);
+    await db.execute({
+      sql: "UPDATE comments SET status = 'hidden' WHERE id = ?",
+      args: [id],
+    });
+    expect(await receive(make("Another edit."))).toBe(200);
     expect(await listVisibleComments(db, postPath, site)).toHaveLength(0);
     await publish(id);
     expect(
@@ -166,12 +177,7 @@ describe("Webmention receiving", () => {
       source,
       `<title>Notes</title><a href="${parentUrl}">Reader's note</a>`,
     );
-    expect(await receive(backlink, parentUrl)).toBe(400);
-    await publish(rootId);
     expect(await receive(backlink, parentUrl)).toBe(200);
-    await db.execute(
-      "UPDATE comments SET status = 'visible' WHERE source_url IS NOT NULL",
-    );
     const [, mention] = await listVisibleComments(db, postPath, site);
     expect(mention).toMatchObject({
       kind: "mention",
@@ -181,9 +187,6 @@ describe("Webmention receiving", () => {
     });
 
     await native(replyId, rootId);
-    const pending = await permalink(replyId);
-    expect(pending.status).toBe(404);
-    await publish(replyId);
     const response = await permalink(replyId);
     expect(response.status).toBe(200);
     const markup = await response.text();
@@ -212,9 +215,7 @@ describe("Webmention receiving", () => {
     const id = rows.rows[0]?.id;
     if (typeof id !== "string") throw new Error("Missing stored comment");
     expect(rows.rows[0]?.target_url).toBe(target);
-    await publish(id);
-    expect(await native(replyId, id)).toBe("pending");
-    await publish(replyId);
+    expect(await native(replyId, id)).toBe("accepted");
 
     expect(await receive(backlink, otherSection)).toBe(400);
     expect(await listVisibleComments(db, postPath, site)).toHaveLength(2);
@@ -259,6 +260,48 @@ describe("Webmention receiving", () => {
     expect(await receive(backlink)).toBe(200);
     const afterRestoration = await db.execute("SELECT id FROM comments");
     expect(afterRestoration.rows).toHaveLength(1);
+  });
+
+  test("expires failed verification records and keeps expired requests stale", async () => {
+    const receivedAt = 3_600_000;
+    const afterExpiry = receivedAt + 86_400_000;
+    const backlink = htmlPage(source, `<a href="${target}">A reply</a>`);
+    expect(await receive(htmlPage(source, "", 503))).toBe(502);
+    const failed = await db.execute(
+      "SELECT expires_at FROM webmention_verifications",
+    );
+    expect(failed.rows[0]?.expires_at).toBe(afterExpiry);
+    await expireWebmentionVerifications(db, afterExpiry);
+    const expired = await db.execute(
+      "SELECT generation FROM webmention_verifications",
+    );
+    expect(expired.rows).toHaveLength(0);
+
+    const delayed = Promise.withResolvers<PublicResponse>();
+    const started = Promise.withResolvers<boolean>();
+    const old = receiveWebmention(
+      new Request(site + "/api/webmention", {
+        method: "POST",
+        body: new URLSearchParams({ source, target }),
+      }),
+      db,
+      allowed,
+      site,
+      () => {
+        started.resolve(true);
+        return delayed.promise;
+      },
+      () => receivedAt,
+    );
+    await started.promise;
+    expect(
+      await receive(htmlPage(source, "", 410), target, () => afterExpiry),
+    ).toBe(400);
+    delayed.resolve(backlink);
+    await old;
+    expect(await listVisibleComments(db, postPath, site)).toEqual([]);
+    expect(await receive(backlink, target, () => afterExpiry)).toBe(200);
+    expect(await listVisibleComments(db, postPath, site)).toHaveLength(1);
   });
 
   test("bounds repeated submissions before fetching the source", async () => {
@@ -474,7 +517,7 @@ test("rotates failed source scans so later withdrawals still get checked", async
   expect(second.rows[0]?.revision).toBe("removed");
 });
 
-test("outbound sync retries, re-notifies changed and deleted sources, and gates pending native comments", async () => {
+test("outbound sync retries, re-notifies changed and deleted sources, and ignores hidden native comments", async () => {
   const remote = "https://receiver.example/article";
   const endpoint = "https://receiver.example/inbox?tenant=1";
   let article = `<div data-webmention-content><a href="${remote}">Link</a></div>`;
@@ -529,6 +572,10 @@ test("outbound sync retries, re-notifies changed and deleted sources, and gates 
     await deliverWebmentions(db, new URL(site), fetchPage);
   };
   await native(rootId, null, "[A link](" + remote + ")");
+  await db.execute({
+    sql: "UPDATE comments SET status = 'hidden' WHERE id = ?",
+    args: [rootId],
+  });
   expect(await sync().catch((error: unknown) => error)).toEqual(
     new Error("The deployed site did not publish a Webmention manifest"),
   );

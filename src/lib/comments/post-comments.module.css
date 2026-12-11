@@ -92,8 +92,7 @@
 .comments-status,
 .comments-meta time,
 .comments-parent,
-.comments-form :is(label, [role="alert"]),
-.comments-form-label span {
+.comments-form :is(label, [role="alert"]) {
   color: var(--comment-muted);
   font: 400 var(--comment-size)/1.4 var(--font-sans);
 }
@@ -256,17 +255,125 @@
   width: min(100%, 16rem);
 }
 
-.comments-form-label,
 .comments-form-actions {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  justify-content: flex-end;
   flex-wrap: wrap;
   gap: 0.1rem 0.5rem;
 }
 
-.comments-form-actions {
-  justify-content: flex-end;
+.comment-composer {
+  --composer-text-inset: 9px;
+  margin-block: 0.5rem 0.65rem;
+}
+
+.composer-surface {
+  container-type: inline-size;
+  border: 1px solid var(--comment-line);
+  background: var(--comment-paper);
+  border-radius: 0.375rem;
+  overflow: clip;
+}
+
+.comment-composer :is(input, textarea, pre, button) {
+  border: 0;
+  background: transparent;
+  color: var(--comment-ink);
+  font: inherit;
+}
+
+.comment-composer :is(textarea, pre) {
+  padding: 0.42rem var(--composer-text-inset);
+  line-height: 1.48;
+}
+
+.comment-composer textarea {
+  caret-color: var(--comment-accent);
+}
+
+.comment-composer textarea:focus-visible {
+  outline-offset: -2px;
+}
+
+.comment-composer :is(input, textarea)::placeholder {
+  color: var(--comment-muted);
+  opacity: 1;
+  -webkit-text-fill-color: var(--comment-muted);
+}
+
+.composer-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
+  align-items: center;
+  gap: 0.12rem 0.65rem;
+  padding: 0.25rem 0.4rem 0.3rem var(--composer-text-inset);
+}
+
+.composer-name {
+  width: min(100%, 10rem);
+  min-height: 27px;
+  padding: 0.1rem 0;
+}
+
+.composer-hint {
+  color: var(--comment-muted);
+  font-size: 0.6875rem;
+}
+
+.composer-actions {
+  display: flex;
+}
+
+.comment-composer .composer-icon {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  padding: 0;
+  color: var(--comment-muted);
+  border-radius: 0.375rem;
+}
+
+.comment-composer .composer-icon[type="submit"] {
+  color: var(--comment-accent);
+}
+
+.composer-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.composer-icon:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+@media (hover: hover) {
+  .comment-composer .composer-icon:hover:not(:disabled) {
+    background-color: color-mix(in srgb, currentColor 5%, transparent);
+    transition-duration: 0s;
+  }
+}
+
+@container (max-width: 315px) {
+  .composer-footer {
+    grid-template-columns: minmax(0, 1fr) max-content;
+  }
+
+  .composer-name {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (pointer: coarse) {
+  .comment-composer .composer-icon {
+    inline-size: 44px;
+    block-size: 44px;
+  }
+
+  .composer-name {
+    min-height: 36px;
+  }
 }
 
 .comments-editor {
@@ -312,6 +419,7 @@
   text-decoration: underline;
 }
 .comments-editor :global(.mdhl-inlineCode) {
+  font-family: inherit;
   background: var(--comment-soft);
 }
 

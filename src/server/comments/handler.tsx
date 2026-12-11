@@ -97,15 +97,13 @@ export async function handleComments(
     return problem(400, "Enter a name and a comment within the length limits.");
 
   switch (await submitComment(db, post, submission, site)) {
-    case "pending":
+    case "accepted":
       return Response.json(
-        { status: "pending" },
+        { status: "accepted" },
         { status: 201, headers: { "Cache-Control": "no-store" } },
       );
     case "missing-parent":
       return problem(409, "That comment is no longer available for replies.");
-    case "queue-full":
-      return problem(429, "The moderation queue is full. Try again later.");
     case "conflict":
       return problem(409, "This submission has already been used. Try again.");
   }

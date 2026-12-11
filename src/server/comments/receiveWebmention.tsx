@@ -106,7 +106,8 @@ export async function receiveWebmention(
   const local = await localTarget(db, posts, site, target);
   if (!local) return reply(400, "This target does not accept Webmentions.");
 
-  const window = Math.floor(now() / 3_600_000);
+  const receivedAt = now();
+  const window = Math.floor(receivedAt / 3_600_000);
   if (!(await takeLimit(db, source.hostname, window))) {
     return new Response("Too many Webmentions. Try again later.", {
       status: 429,
@@ -118,7 +119,12 @@ export async function receiveWebmention(
     args: [window - 1],
   });
 
-  const version = await startWebmentionVerification(db, source.href, local.url);
+  const reservation = await startWebmentionVerification(
+    db,
+    source.href,
+    local.url,
+    receivedAt,
+  );
   let page;
   try {
     page = await fetchPage(source);
@@ -143,7 +149,7 @@ export async function receiveWebmention(
   if (verification.status === "fragment-mismatch")
     return reply(400, "The source does not link to the requested fragment.");
   if (verification.status === "unlinked") {
-    return (await retractWebmention(db, source.href, local.url, version))
+    return (await retractWebmention(db, source.href, local.url, reservation))
       ? reply(200, "Webmention withdrawn.")
       : reply(400, "The source does not link to the target.");
   }
@@ -152,8 +158,8 @@ export async function receiveWebmention(
     source.href,
     local,
     verification.entry,
-    version,
+    reservation,
   ))
     ? reply(200, "Webmention verified.")
-    : reply(429, "This discussion cannot accept another Webmention right now.");
+    : reply(409, "This discussion no longer accepts this Webmention.");
 }

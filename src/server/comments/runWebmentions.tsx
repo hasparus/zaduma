@@ -6,6 +6,7 @@ import {
   deliverWebmentions,
   scanWebmentionSources,
 } from "./deliverWebmentions";
+import { expireWebmentionVerifications } from "./store";
 
 async function sync(): Promise<void> {
   const env = process.env;
@@ -38,6 +39,7 @@ async function sync(): Promise<void> {
     );
   };
   try {
+    await expireWebmentionVerifications(db);
     await scanWebmentionSources(db, site, undefined, report);
     await deliverWebmentions(db, site, undefined, report);
   } finally {

@@ -53,7 +53,7 @@ async function visible() {
 }
 
 describe("comments endpoint", () => {
-  test("queues submissions and retries, publishes moderated Markdown, and hides descendants", async () => {
+  test("publishes Markdown immediately, deduplicates retries, and hides descendants", async () => {
     const parent = {
       id: crypto.randomUUID(),
       parentId: null,
@@ -64,15 +64,9 @@ describe("comments endpoint", () => {
       201,
     );
     expect(await submit(parent)).toBe(201);
-    expect(await visible()).toEqual([]);
-    const pending = await db.execute("SELECT id FROM comments");
-    expect(pending.rows).toHaveLength(1);
-    await db.execute({
-      sql: "UPDATE comments SET status = 'visible' WHERE id = ?",
-      args: [parent.id],
-    });
-
-    const [published] = await visible();
+    const comments = await visible();
+    expect(comments).toHaveLength(1);
+    const [published] = comments;
     expect(published?.html).toContain("<strong>Nice post</strong>");
     expect(published?.html).toContain("<li>Two</li>");
     expect(published?.html).toContain("&lt;span&gt;");
@@ -85,10 +79,6 @@ describe("comments endpoint", () => {
       body: "A reply.",
     };
     expect(await submit(reply)).toBe(201);
-    await db.execute({
-      sql: "UPDATE comments SET status = 'visible' WHERE id = ?",
-      args: [reply.id],
-    });
     const thread = await visible();
     expect(thread.map((entry) => entry.parentId)).toEqual([null, parent.id]);
 
@@ -96,6 +86,7 @@ describe("comments endpoint", () => {
       sql: "UPDATE comments SET status = 'hidden' WHERE id = ?",
       args: [parent.id],
     });
+    expect(await submit(parent)).toBe(201);
     expect(await visible()).toEqual([]);
     expect(
       await submit({ ...reply, id: crypto.randomUUID(), parentId: reply.id }),

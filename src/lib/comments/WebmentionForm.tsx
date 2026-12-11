@@ -2,7 +2,10 @@ import { createSignal } from "solid-js";
 
 import styles from "./post-comments.module.css";
 
-export function WebmentionForm(props: { target: string }) {
+export function WebmentionForm(props: {
+  target: string;
+  onVerified: () => void;
+}) {
   const [busy, setBusy] = createSignal(false);
   const [message, setMessage] = createSignal("");
 
@@ -20,9 +23,10 @@ export function WebmentionForm(props: { target: string }) {
       });
       setMessage(
         response.ok
-          ? "Link checked. New responses are held for review."
+          ? "Link checked."
           : "Could not verify the link. Check that your page is public and links to this post.",
       );
+      if (response.ok) props.onVerified();
     } catch {
       setMessage("Could not check the link. Try again.");
     } finally {

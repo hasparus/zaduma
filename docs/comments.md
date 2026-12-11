@@ -12,10 +12,12 @@ is enabled.
 3. Set `COMMENTS_ENABLED=true`, `COMMENTS_DATABASE_URL`, and
    `COMMENTS_DATABASE_AUTH_TOKEN` in Vercel, then rebuild.
 
-Moderate rows in the Turso console by setting `comments.status` to `visible` or
-`hidden`. A withdrawn Webmention also needs a verified backlink before it can
-appear again. Approved native comments have permalinks at `/comments/<id>`, and
-the Webmention endpoint accepts requests at `/api/webmention`.
+Guest comments and verified Webmentions appear immediately. To remove an entry
+and hide its replies, set its `comments.status` to `hidden` in the Turso
+console. Set it back to `visible` to restore it. A withdrawn Webmention also
+needs a verified backlink before it can appear again. Native comments have
+permalinks at `/comments/<id>`, and the Webmention endpoint is
+`/api/webmention`.
 
 ## Outgoing Webmentions
 

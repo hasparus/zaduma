@@ -15,11 +15,6 @@ import { WebmentionForm } from "./WebmentionForm";
 
 import styles from "./post-comments.module.css";
 
-interface Thread {
-  root: PublicComment;
-  replies: PublicComment[];
-}
-
 const compactDate = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",
@@ -27,20 +22,19 @@ const compactDate = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
-function groupThreads(comments: PublicComment[]): Thread[] {
+function groupThreads(comments: PublicComment[]) {
   const byId = new Map(comments.map((comment) => [comment.id, comment]));
-  const threads = new Map<string, Thread>();
+  const repliesByRoot = new Map<string, string[]>();
   for (const comment of comments) {
-    if (!comment.parentId)
-      threads.set(comment.id, { root: comment, replies: [] });
+    if (!comment.parentId) repliesByRoot.set(comment.id, []);
   }
   for (const comment of comments) {
     if (!comment.parentId) continue;
     let parent = byId.get(comment.parentId);
     while (parent?.parentId) parent = byId.get(parent.parentId);
-    if (parent) threads.get(parent.id)?.replies.push(comment);
+    if (parent) repliesByRoot.get(parent.id)?.push(comment.id);
   }
-  return [...threads.values()];
+  return { byId, repliesByRoot };
 }
 
 const externalLabels = {
@@ -60,24 +54,26 @@ export function PostComments(props: { postPath: string; canonical: string }) {
   const [folded, setFolded] = createSignal<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = createSignal<{ subject: string; text: string }>();
   const drafts = new Map<string, { draft: CommentDraft; id?: string }>();
-  const threads = createMemo(() => groupThreads(comments()));
-  const byId = createMemo(
-    () => new Map(comments().map((comment) => [comment.id, comment])),
-  );
+  const discussion = createMemo(() => groupThreads(comments()));
   const controller = new AbortController();
   const endpoint = () =>
     "/api/comments?" + new URLSearchParams({ post: props.postPath }).toString();
 
-  async function load() {
-    setLoadState("loading");
+  let latestRead = 0;
+
+  async function load(showLoading = true) {
+    const read = ++latestRead;
+    if (showLoading) setLoadState("loading");
     try {
       const response = await fetch(endpoint(), { signal: controller.signal });
       if (!response.ok) throw new Error("Could not load comments.");
       const result = (await response.json()) as { comments: PublicComment[] };
+      if (read !== latestRead) return;
       setComments(result.comments);
       setLoadState("ready");
     } catch {
-      if (!controller.signal.aborted) setLoadState("error");
+      if (showLoading && read === latestRead && !controller.signal.aborted)
+        setLoadState("error");
     }
   }
 
@@ -116,15 +112,13 @@ export function PostComments(props: { postPath: string; canonical: string }) {
         error?.message ?? "Could not submit your comment. Try again.",
       );
     }
+    void load(false);
     if (drafts.get(subject) !== entry) return;
     drafts.delete(subject);
     if (composing() === subject) closeComposer(subject);
     setNotice({
       subject,
-      text:
-        subject === "new"
-          ? "Comment submitted for review."
-          : "Reply submitted for review.",
+      text: subject === "new" ? "Comment submitted." : "Reply submitted.",
     });
   }
 
@@ -157,7 +151,7 @@ export function PostComments(props: { postPath: string; canonical: string }) {
     const comment = () => properties.entry;
     const directParent = () => {
       const id = comment().parentId;
-      return id ? byId().get(id) : undefined;
+      return id ? discussion().byId.get(id) : undefined;
     };
     const nestedParent = () => {
       const parent = directParent();
@@ -257,11 +251,7 @@ export function PostComments(props: { postPath: string; canonical: string }) {
       } else {
         next.add(id);
         const subject = composing();
-        if (
-          threads()
-            .find((thread) => thread.root.id === id)
-            ?.replies.some((reply) => reply.id === subject)
-        ) {
+        if (subject && discussion().repliesByRoot.get(id)?.includes(subject)) {
           setComposing(undefined);
         }
       }
@@ -331,18 +321,24 @@ export function PostComments(props: { postPath: string; canonical: string }) {
       <Composer id="new" />
       <div id="external-comment" hidden={!externalOpen()}>
         <Show when={externalOpen()}>
-          <WebmentionForm target={props.canonical} />
+          <WebmentionForm
+            target={props.canonical}
+            onVerified={() => void load(false)}
+          />
         </Show>
       </div>
-      <For each={threads()}>
-        {(thread) => {
-          const open = () => !folded().has(thread.root.id);
-          const count = thread.replies.length;
-          const label = count === 1 ? "1 reply" : count + " replies";
+      <For each={[...discussion().repliesByRoot.keys()]}>
+        {(rootId) => {
+          const root = () => discussion().byId.get(rootId)!;
+          const replies = () => discussion().repliesByRoot.get(rootId) ?? [];
+          const open = () => !folded().has(rootId);
+          const count = () => replies().length;
+          const label = () =>
+            count() === 1 ? "1 reply" : count() + " replies";
           return (
             <div class={styles["comments-thread"]}>
-              <Entry entry={thread.root} />
-              <Show when={count > 0}>
+              <Entry entry={root()} />
+              <Show when={count() > 0}>
                 <div class={styles["comments-replies"]}>
                   <button
                     type="button"
@@ -351,27 +347,28 @@ export function PostComments(props: { postPath: string; canonical: string }) {
                       [styles["comments-fold"]!]: true,
                       ["zaduma-hover-before"]: true,
                     }}
-                    aria-controls={"comment-replies-" + thread.root.id}
+                    aria-controls={"comment-replies-" + rootId}
                     aria-expanded={open()}
                     aria-label={
-                      (open() ? "Hide replies to " : "Show " + label + " to ") +
-                      thread.root.name
+                      (open()
+                        ? "Hide replies to "
+                        : "Show " + label() + " to ") + root().name
                     }
-                    onClick={() => toggleThread(thread.root.id)}
+                    onClick={() => toggleThread(rootId)}
                   >
                     <span
                       class={styles["comments-fold-marker"]}
                       aria-hidden="true"
                     />
-                    <Show when={!open()}>{label}</Show>
+                    <Show when={!open()}>{label()}</Show>
                   </button>
                   <div
                     class={styles["comments-reply-list"]}
-                    id={"comment-replies-" + thread.root.id}
+                    id={"comment-replies-" + rootId}
                     hidden={!open()}
                   >
-                    <For each={thread.replies}>
-                      {(reply) => <Entry entry={reply} />}
+                    <For each={replies()}>
+                      {(id) => <Entry entry={discussion().byId.get(id)!} />}
                     </For>
                   </div>
                 </div>

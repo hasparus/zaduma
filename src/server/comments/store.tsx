@@ -44,9 +44,6 @@ const availableParent = `(:parent IS NULL OR (
   EXISTS (SELECT 1 FROM ancestors) AND
   NOT EXISTS (SELECT 1 FROM ancestors WHERE status != 'visible' OR source_available != 1)
 ))`;
-const queueHasRoom = `(SELECT count(*) FROM comments
-  WHERE post_path = :post AND status = 'pending' AND source_available = 1) < 100`;
-
 export function escapeHtml(text: string): string {
   return commentMarkdown.utils.escapeHtml(text);
 }
@@ -144,15 +141,15 @@ export async function submitComment(
   postPath: string,
   draft: CommentSubmission,
   site: string,
-): Promise<"pending" | "missing-parent" | "queue-full" | "conflict"> {
+): Promise<"accepted" | "missing-parent" | "conflict"> {
   const result = await db.execute({
     sql:
       ancestors +
       `
-    INSERT INTO comments (id, post_path, parent_id, name, body, target_url)
-    SELECT :id, :post, :parent, :name, :body,
+    INSERT INTO comments (id, post_path, parent_id, name, body, status, target_url)
+    SELECT :id, :post, :parent, :name, :body, 'visible',
       COALESCE((SELECT source_url FROM comments WHERE id = :parent AND post_path = :post), :target)
-    WHERE ${availableParent} AND ${queueHasRoom}
+    WHERE ${availableParent}
     ON CONFLICT(id) DO NOTHING`,
     args: {
       post: postPath,
@@ -165,7 +162,7 @@ export async function submitComment(
         : articleUrl(site, postPath),
     },
   });
-  if (result.rowsAffected === 1) return "pending";
+  if (result.rowsAffected === 1) return "accepted";
 
   const duplicates = await db.execute({
     sql: "SELECT post_path, parent_id, name, body, source_url FROM comments WHERE id = ?",
@@ -178,41 +175,65 @@ export async function submitComment(
       existing.parent_id === draft.parentId &&
       existing.name === draft.name &&
       existing.body === draft.body
-      ? "pending"
+      ? "accepted"
       : "conflict";
   }
 
-  const queue = await db.execute({
-    sql: "SELECT count(*) AS pending FROM comments WHERE post_path = ? AND status = 'pending' AND source_available = 1",
-    args: [postPath],
-  });
-  return Number(queue.rows[0]?.pending) >= 100
-    ? "queue-full"
-    : "missing-parent";
+  return "missing-parent";
+}
+
+interface Verification {
+  generation: string;
+  version: number;
+}
+
+const deleteExpiredVerifications =
+  "DELETE FROM webmention_verifications WHERE expires_at <= ?";
+
+export async function expireWebmentionVerifications(
+  db: Client,
+  now = Date.now(),
+) {
+  await db.execute({ sql: deleteExpiredVerifications, args: [now] });
 }
 
 export async function startWebmentionVerification(
   db: Client,
   source: string,
   target: string,
-): Promise<number> {
-  const result = await db.execute({
-    sql: `INSERT INTO webmention_verifications (source, target, request_version)
-      VALUES (?, ?, 1)
-      ON CONFLICT(source, target) DO UPDATE SET request_version = request_version + 1
-      RETURNING request_version`,
-    args: [source, target],
-  });
-  return Number(result.rows[0]!.request_version);
+  now: number,
+): Promise<Verification> {
+  const [, reservation] = await db.batch(
+    [
+      { sql: deleteExpiredVerifications, args: [now] },
+      {
+        sql: `INSERT INTO webmention_verifications (source, target, request_version, generation, expires_at)
+          VALUES (?, ?, 1, ?, ?)
+          ON CONFLICT(source, target) DO UPDATE SET request_version = request_version + 1,
+            expires_at = max(expires_at, excluded.expires_at)
+          RETURNING generation, request_version`,
+        args: [source, target, crypto.randomUUID(), now + 86_400_000],
+      },
+    ],
+    "write",
+  );
+  const row = reservation?.rows[0];
+  if (
+    typeof row?.generation !== "string" ||
+    typeof row.request_version !== "number"
+  )
+    throw new Error("Could not reserve a Webmention verification");
+  return { generation: row.generation, version: row.request_version };
 }
 
 // Both statements run in the same write batch. An authoritative result owns
 // the pair even when a withdrawal arrives before the first comment exists.
+// The generation prevents an expired request from matching a recreated pair.
 const applyVerification = `UPDATE webmention_verifications SET applied_version = :version
-  WHERE source = :source AND target = :target AND applied_version < :version`;
+  WHERE source = :source AND target = :target AND generation = :generation AND applied_version < :version`;
 const currentVerification = `EXISTS (
   SELECT 1 FROM webmention_verifications
-  WHERE source = :source AND target = :target AND applied_version = :version
+  WHERE source = :source AND target = :target AND generation = :generation AND applied_version = :version
 )`;
 
 export async function saveWebmention(
@@ -220,9 +241,9 @@ export async function saveWebmention(
   source: string,
   target: LocalTarget,
   entry: ExternalInteraction,
-  version: number,
+  verification: Verification,
 ): Promise<boolean> {
-  const pair = { source, target: target.url, version };
+  const pair = { source, target: target.url, ...verification };
   const [applied, saved] = await db.batch(
     [
       { sql: applyVerification, args: pair },
@@ -231,23 +252,12 @@ export async function saveWebmention(
           ancestors +
           `
       INSERT INTO comments (
-        id, post_path, parent_id, source_url, target_url, kind, name, author_url, body, created_at
+        id, post_path, parent_id, source_url, target_url, kind, name, author_url, body, status, created_at
       )
-      SELECT :id, :post, :parent, :source, :target, :kind, :name, :author, :body,
+      SELECT :id, :post, :parent, :source, :target, :kind, :name, :author, :body, 'visible',
         COALESCE(:published, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-      WHERE ${currentVerification} AND ${availableParent} AND (${queueHasRoom} OR EXISTS (
-        SELECT 1 FROM comments WHERE source_url = :source AND target_url = :target
-      ))
+      WHERE ${currentVerification} AND ${availableParent}
       ON CONFLICT(source_url, target_url) DO UPDATE SET
-        status = CASE
-          WHEN comments.status = 'hidden' THEN 'hidden'
-          WHEN comments.source_available = 0 OR comments.body != excluded.body
-            OR comments.name != excluded.name OR comments.kind != excluded.kind
-            OR comments.author_url IS NOT excluded.author_url
-            OR (:published IS NOT NULL AND comments.created_at != :published)
-          THEN 'pending'
-          ELSE comments.status
-        END,
         name = excluded.name, body = excluded.body, kind = excluded.kind,
         author_url = excluded.author_url, created_at = COALESCE(:published, comments.created_at),
         source_available = 1`,
@@ -273,9 +283,9 @@ export async function retractWebmention(
   db: Client,
   source: string,
   target: string,
-  version: number,
+  verification: Verification,
 ): Promise<boolean> {
-  const pair = { source, target, version };
+  const pair = { source, target, ...verification };
   const [, withdrawn] = await db.batch(
     [
       { sql: applyVerification, args: pair },
