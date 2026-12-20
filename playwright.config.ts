@@ -34,7 +34,8 @@ export default defineConfig({
         `pnpm exec vite preview --outDir ${enabledBuild} --port 4322 --host 127.0.0.1 --strictPort --bypass-lock`,
       url: enabledOrigin,
       env: {
-        COMMENTS_ENABLED: "true",
+        COMMENTS_DATABASE_URL: "libsql://comments.test",
+        COMMENTS_DATABASE_AUTH_TOKEN: "test-placeholder",
         OG_IMAGE_SECRET: "placeholder",
       },
       timeout: 120_000,

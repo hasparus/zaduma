@@ -19,7 +19,8 @@ async function sync(): Promise<void> {
     ["push", "workflow_dispatch", "schedule"].includes(
       env.GITHUB_EVENT_NAME ?? "",
     );
-  if (!production || env.COMMENTS_ENABLED !== "true") return;
+  if (!production) return;
+  if (!env.COMMENTS_DATABASE_URL && !env.COMMENTS_DATABASE_AUTH_TOKEN) return;
   if (!env.COMMENTS_DATABASE_URL)
     throw new Error(
       "COMMENTS_DATABASE_URL is required for production Webmentions",

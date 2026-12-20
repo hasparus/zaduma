@@ -1,7 +1,7 @@
 ---
 import type { MarkdownHeading, MDXInstance } from "astro";
-import { COMMENTS_ENABLED } from "astro:env/server";
 
+import { commentsConfigured } from "../lib/comments/availability";
 import { postAllowsComments } from "../lib/comments/config";
 import { PostComments } from "../lib/comments/PostComments";
 import { articleUrl } from "../lib/comments/urls";
@@ -35,10 +35,9 @@ const date = new Date(frontmatter.date);
 const description = frontmatter.description || "";
 
 const canonical = articleUrl(SITE_URL, frontmatter.path);
-const commentsEnabled =
-  COMMENTS_ENABLED === "true" && postAllowsComments(frontmatter);
+const commentsEnabled = commentsConfigured && postAllowsComments(frontmatter);
 const outgoingEnabled =
-  COMMENTS_ENABLED === "true" && !frontmatter.draft && !frontmatter.hidden;
+  commentsConfigured && !frontmatter.draft && !frontmatter.hidden;
 
 // TODO(downstream): set author (Person/Organization) per site.
 const postSchema = blogPostingSchema({

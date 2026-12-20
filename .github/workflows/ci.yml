@@ -143,7 +143,6 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main'
       && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-      && vars.COMMENTS_ENABLED == 'true'
     uses: ./.github/workflows/webmentions.yml
     secrets: inherit
 
