@@ -40,7 +40,7 @@ async function manualMigrationCount(transaction, migrations) {
   const cutoff = migrations.findIndex(
     ({ name }) => name === lastManualMigration,
   );
-  if (cutoff < 0)
+  if (cutoff === -1)
     throw new Error("Missing the final manual comments migration");
 
   const shadow = createClient({ url: "file::memory:" });
@@ -59,7 +59,7 @@ async function manualMigrationCount(transaction, migrations) {
     const count = snapshots.findIndex(
       (schema) => JSON.stringify(schema) === fingerprint,
     );
-    if (count < 0)
+    if (count === -1)
       throw new Error(
         "Comments schema does not match a complete migration prefix",
       );
@@ -77,7 +77,7 @@ async function manualMigrationCount(transaction, migrations) {
  */
 export async function migrateComments(db, directory = migrationDirectory) {
   const migrations = readMigrations(directory);
-  if (!migrations.length) throw new Error("No comments migrations found");
+  if (migrations.length === 0) throw new Error("No comments migrations found");
 
   const transaction = await db.transaction("write");
   try {
@@ -142,7 +142,7 @@ export async function migrateConfiguredComments(env) {
         `Recorded ${adopted} existing comments migrations.\n`,
       );
     for (const name of applied) process.stdout.write(`Applied ${name}.\n`);
-    if (!applied.length)
+    if (applied.length === 0)
       process.stdout.write("Comments schema is up to date.\n");
   } finally {
     db.close();
