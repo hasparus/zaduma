@@ -1,8 +1,13 @@
 import { createSignal, onMount } from "solid-js";
 
+import {
+  commentStatus,
+  composerInput,
+  composerSend,
+  composerSurface,
+} from "./commentClasses";
 import { createFieldFocus } from "./fieldFocus";
 import { SendIcon } from "./SendIcon";
-import styles from "./post-comments.module.css";
 
 export function WebmentionForm(props: {
   target: string;
@@ -53,27 +58,30 @@ export function WebmentionForm(props: {
 
   return (
     <form
-      class={styles["comment-composer"]}
+      class="mt-2 mb-[0.65rem] [--composer-text-inset:9px]"
       aria-label="Respond on your own website"
       aria-busy={busy()}
-      data-pointer-focus={pointerFocus() ? "" : undefined}
       noValidate
       onPointerDown={trackPointer}
       onSubmit={(event) => void send(event)}
     >
-      <p class={styles["webmention-hint"]} id="webmention-hint">
+      <p class="mb-[0.4rem] text-(--comment-muted)" id="webmention-hint">
         Link to <a href={props.target}>this post</a> from your page, then paste
         its URL.
       </p>
       <div
+        class={composerSurface}
         classList={{
-          [styles["composer-surface"]!]: true,
-          [styles["webmention-field"]!]: true,
+          "grid grid-cols-[minmax(0,1fr)_max-content] items-stretch pe-1 py-[3px]": true,
         }}
       >
         <input
           ref={input}
-          class={styles["composer-url"]}
+          class={composerInput}
+          classList={{
+            "min-w-0 px-(--composer-text-inset)": true,
+            "focus-visible:bg-(--comment-field-focus)": !pointerFocus(),
+          }}
           aria-label="Response URL"
           aria-describedby="webmention-hint"
           placeholder="Response URL"
@@ -89,7 +97,8 @@ export function WebmentionForm(props: {
         />
         <button
           type="submit"
-          class={styles["composer-icon"]}
+          class={composerSend}
+          classList={{ "self-center": true }}
           aria-label={submitLabel()}
           title={submitLabel()}
           disabled={!canSubmit()}
@@ -97,7 +106,7 @@ export function WebmentionForm(props: {
           <SendIcon />
         </button>
       </div>
-      <p class={styles["comments-status"]} role="status">
+      <p class={commentStatus} role="status">
         {message()}
       </p>
     </form>

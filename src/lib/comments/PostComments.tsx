@@ -8,6 +8,11 @@ import {
   Show,
 } from "solid-js";
 
+import {
+  commentAction,
+  commentMetaText,
+  commentStatus,
+} from "./commentClasses";
 import { CommentForm } from "./CommentForm";
 import type { CommentDraft } from "./CommentForm";
 import type { PublicComment } from "./config";
@@ -147,7 +152,7 @@ export function PostComments(props: { postPath: string; canonical: string }) {
 
   function SubmissionNotice(properties: { id: string }) {
     return (
-      <p class={styles["comments-status"]} role="status">
+      <p class={commentStatus} role="status">
         {notice()?.subject === properties.id ? notice()?.text : ""}
       </p>
     );
@@ -165,14 +170,17 @@ export function PostComments(props: { postPath: string; canonical: string }) {
     };
     return (
       <article
-        class={styles["comments-entry"]}
+        class="min-w-0 scroll-my-4 wrap-anywhere"
         id={"comment-" + comment().id}
         tabIndex={-1}
         aria-labelledby={"comment-author-" + comment().id}
       >
-        <header class={styles["comments-byline"]}>
-          <div class={styles["comments-person"]}>
-            <h3 id={"comment-author-" + comment().id}>
+        <header class="flex items-baseline justify-between gap-[0.65rem]">
+          <div class="flex min-w-0 flex-wrap items-baseline gap-x-[0.45rem]">
+            <h3
+              class="leading-[1.4] font-bold"
+              id={"comment-author-" + comment().id}
+            >
               <Show when={comment().authorUrl} fallback={comment().name}>
                 {(author) => (
                   <a href={author()} rel="ugc nofollow">
@@ -184,7 +192,10 @@ export function PostComments(props: { postPath: string; canonical: string }) {
             <Show when={nestedParent()}>
               {(target) => (
                 <a
-                  class={styles["comments-parent"]}
+                  class={commentMetaText}
+                  classList={{
+                    "underline underline-offset-[0.2em] decoration-(--comment-line)": true,
+                  }}
                   href={"#comment-" + target().id}
                   aria-label={"In reply to " + target().name}
                   onClick={(event) => {
@@ -197,7 +208,7 @@ export function PostComments(props: { postPath: string; canonical: string }) {
               )}
             </Show>
           </div>
-          <div class={styles["comments-meta"]}>
+          <div class="ms-auto flex flex-none flex-wrap items-baseline gap-x-[0.45rem] whitespace-nowrap tabular-nums">
             <a
               href={comment().sourceUrl}
               aria-label={
@@ -207,16 +218,16 @@ export function PostComments(props: { postPath: string; canonical: string }) {
               }
               rel={comment().external ? "ugc nofollow" : undefined}
             >
-              <time dateTime={comment().createdAt}>
+              <time class={commentMetaText} dateTime={comment().createdAt}>
                 {compactDate.format(new Date(comment().createdAt))}
               </time>
             </a>
             <button
               type="button"
               id={"comment-action-" + comment().id}
+              class={commentAction}
               classList={{
-                [styles["comments-action"]!]: true,
-                ["zaduma-hover-before"]: true,
+                "pointer-coarse:min-w-[44px] pointer-coarse:justify-end text-(--comment-muted)": true,
               }}
               aria-label={"Reply to " + comment().name}
               aria-expanded={composing() === comment().id}
@@ -235,7 +246,10 @@ export function PostComments(props: { postPath: string; canonical: string }) {
         />
         <Show when={comment().external}>
           <a
-            class={styles["comments-source"]}
+            class={commentMetaText}
+            classList={{
+              "underline underline-offset-[0.2em] decoration-(--comment-line)": true,
+            }}
             href={comment().sourceUrl}
             rel="ugc nofollow"
           >
@@ -267,20 +281,24 @@ export function PostComments(props: { postPath: string; canonical: string }) {
 
   return (
     <section
-      class={styles["post-comments"]}
+      classList={{
+        [styles["post-comments"]!]: true,
+        "mt-8 pt-4 font-(family-name:--comment-font) text-(length:--comment-size)/normal font-normal text-(--comment-ink) [&_:where(:focus-visible)]:outline-2 [&_:where(:focus-visible)]:outline-offset-3 [&_:where(:focus-visible)]:outline-(--comment-focus)": true,
+      }}
       aria-labelledby="post-comments-title"
     >
-      <header class={styles["post-comments-header"]}>
-        <h2 id="post-comments-title">Comments</h2>
+      <header class="flex flex-wrap items-baseline justify-between gap-[0.65rem]">
+        <h2 class="leading-[1.4] font-semibold" id="post-comments-title">
+          Comments
+        </h2>
         <Show when={loadState() === "ready"}>
-          <div class={styles["comments-participate"]}>
+          <div class="flex flex-wrap gap-x-2 gap-y-[0.15rem]">
             <button
               type="button"
               id="comment-action-new"
+              class={commentAction}
               classList={{
-                [styles["comments-action"]!]: true,
-                [styles["comments-write"]!]: true,
-                ["zaduma-hover-before"]: true,
+                "pointer-coarse:min-h-[44px] text-(--comment-accent) underline decoration-(--comment-line) underline-offset-[0.2em]": true,
               }}
               aria-expanded={composing() === "new"}
               onClick={(event) => toggleComposer("new", event)}
@@ -289,10 +307,8 @@ export function PostComments(props: { postPath: string; canonical: string }) {
             </button>
             <button
               type="button"
-              classList={{
-                [styles["comments-action"]!]: true,
-                ["zaduma-hover-before"]: true,
-              }}
+              class={commentAction}
+              classList={{ "text-(--comment-muted)": true }}
               aria-expanded={externalOpen()}
               aria-controls="external-comment"
               onClick={(event) => {
@@ -308,18 +324,14 @@ export function PostComments(props: { postPath: string; canonical: string }) {
       </header>
       <SubmissionNotice id="new" />
       <Show when={loadState() === "loading"}>
-        <p class={styles["comments-status"]}>Loading comments…</p>
+        <p class={commentStatus}>Loading comments…</p>
       </Show>
       <Show when={loadState() === "error"}>
-        <p class={styles["comments-status"]}>
-          Comments are temporarily unavailable.
-        </p>
+        <p class={commentStatus}>Comments are temporarily unavailable.</p>
         <button
           type="button"
-          classList={{
-            [styles["comments-action"]!]: true,
-            ["zaduma-hover-before"]: true,
-          }}
+          class={commentAction}
+          classList={{ "text-(--comment-muted)": true }}
           onClick={() => void load()}
         >
           Try again
@@ -344,16 +356,16 @@ export function PostComments(props: { postPath: string; canonical: string }) {
           const label = () =>
             count() === 1 ? "1 reply" : count() + " replies";
           return (
-            <div class={styles["comments-thread"]}>
+            <div class="py-3">
               <Entry entry={root()} />
               <Show when={count() > 0}>
                 <div class={styles["comments-replies"]}>
                   <button
                     type="button"
+                    class={commentAction}
                     classList={{
-                      [styles["comments-action"]!]: true,
                       [styles["comments-fold"]!]: true,
-                      ["zaduma-hover-before"]: true,
+                      "text-(--comment-muted)": true,
                     }}
                     aria-controls={"comment-replies-" + rootId}
                     aria-expanded={open()}
@@ -380,7 +392,8 @@ export function PostComments(props: { postPath: string; canonical: string }) {
                     <Show when={!open()}>{label()}</Show>
                   </button>
                   <div
-                    class={styles["comments-reply-list"]}
+                    class="space-y-2"
+                    classList={{ [styles["comments-reply-list"]!]: true }}
                     id={"comment-replies-" + rootId}
                     hidden={!open()}
                   >

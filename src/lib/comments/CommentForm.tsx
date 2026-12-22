@@ -2,6 +2,12 @@
 import { createSignal, onMount, Show } from "solid-js";
 import { markdown } from "yace/highlighters/markdown";
 
+import {
+  commentStatus,
+  composerInput,
+  composerSend,
+  composerSurface,
+} from "./commentClasses";
 import { commentLimits } from "./config";
 import { handleMarkdownKey } from "./editorKeys";
 import { createFieldFocus } from "./fieldFocus";
@@ -66,16 +72,22 @@ export function CommentForm(props: Props) {
 
   return (
     <form
-      class={styles["comment-composer"]}
+      class="mt-2 mb-[0.65rem] [--composer-text-inset:9px]"
       aria-label={props.subject}
       aria-busy={busy()}
-      data-pointer-focus={pointerFocus() ? "" : undefined}
       onPointerDown={trackPointer}
       onSubmit={(event) => void submit(event)}
     >
-      <div class={styles["composer-surface"]}>
+      <div
+        class={composerSurface}
+        classList={{
+          "has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-(--comment-focus)":
+            !pointerFocus(),
+        }}
+      >
         <div class={styles["comments-editor"]}>
           <textarea
+            class={composerInput}
             id="comment-body"
             ref={textarea}
             aria-label={props.isReply ? "Reply" : "Comment"}
@@ -83,7 +95,6 @@ export function CommentForm(props: Props) {
             placeholder={props.isReply ? "Write a reply…" : "Write a comment…"}
             value={body()}
             rows={2}
-
             maxLength={commentLimits.body}
             disabled={busy()}
             onInput={(event) => {
@@ -94,20 +105,24 @@ export function CommentForm(props: Props) {
           />
           {/* Yace escapes user text before adding the syntax spans. */}
           <pre
+            class={composerInput}
             aria-hidden="true"
             translate="no"
             innerHTML={highlight(body()) + "<br>"}
           />
         </div>
-        <div class={styles["composer-footer"]}>
+        <div class="grid grid-cols-[minmax(0,1fr)_max-content_max-content] items-center gap-x-[0.65rem] gap-y-[0.12rem] ps-(--composer-text-inset) pe-[0.4rem] pt-1 pb-[0.3rem] @max-[315px]:grid-cols-[minmax(0,1fr)_max-content]">
           <input
             id="comment-name"
-            class={styles["composer-name"]}
+            class={composerInput}
+            classList={{
+              "min-h-[27px] w-full max-w-40 py-[0.1rem] pointer-coarse:min-h-[36px] @max-[315px]:col-span-full": true,
+              "focus-visible:bg-(--comment-field-focus)": !pointerFocus(),
+            }}
             aria-label="Name"
             placeholder="Name (optional)"
             autocomplete="nickname"
             value={name()}
-
             maxLength={commentLimits.name}
             disabled={busy()}
             onInput={(event) => {
@@ -115,12 +130,15 @@ export function CommentForm(props: Props) {
               updateDraft();
             }}
           />
-          <em id="comment-markdown-hint" class={styles["composer-hint"]}>
+          <em
+            id="comment-markdown-hint"
+            class="text-[0.6875rem] text-(--comment-muted)"
+          >
             markdown supported
           </em>
           <button
             type="submit"
-            class={styles["composer-icon"]}
+            class={composerSend}
             aria-label={submitLabel()}
             title={submitLabel()}
             disabled={!canSubmit()}
@@ -130,7 +148,7 @@ export function CommentForm(props: Props) {
         </div>
       </div>
       <Show when={error()}>
-        <p class={styles["comments-status"]} role="alert">
+        <p class={commentStatus} role="alert">
           {error()}
         </p>
       </Show>
