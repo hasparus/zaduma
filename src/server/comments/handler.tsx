@@ -13,20 +13,16 @@ import type { CommentSubmission } from "./store";
 
 function parseSubmission(json: unknown): CommentSubmission | undefined {
   if (typeof json !== "object" || json === null) return;
-  if (!("id" in json && "name" in json && "body" in json && "parentId" in json))
-    return;
-  const { id, parentId, name, body } = json;
+  if (!("id" in json && "body" in json && "parentId" in json)) return;
+  const { id, parentId, body } = json;
+  const name = "name" in json ? json.name : "";
   if (typeof id !== "string" || !commentIdPattern.test(id)) return;
   if (
     parentId !== null &&
     (typeof parentId !== "string" || !commentIdPattern.test(parentId))
   )
     return;
-  if (
-    typeof name !== "string" ||
-    !name.trim() ||
-    name.trim().length > commentLimits.name
-  )
+  if (typeof name !== "string" || name.trim().length > commentLimits.name)
     return;
   if (
     typeof body !== "string" ||
@@ -34,7 +30,7 @@ function parseSubmission(json: unknown): CommentSubmission | undefined {
     body.length > commentLimits.body
   )
     return;
-  return { id, parentId, name: name.trim(), body };
+  return { id, parentId, name: name.trim() || "Anonymous", body };
 }
 
 function problem(
@@ -112,7 +108,10 @@ export async function handleComments(
   }
   const submission = parseSubmission(json);
   if (!submission)
-    return problem(400, "Enter a name and a comment within the length limits.");
+    return problem(
+      400,
+      "Enter a comment within the length limits. A name is optional.",
+    );
 
   const received = now();
   const result = await submitComment(

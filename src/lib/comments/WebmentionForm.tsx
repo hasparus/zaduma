@@ -1,25 +1,42 @@
-import { createSignal } from "solid-js";
+import { createSignal, onMount } from "solid-js";
 
+import { createFieldFocus } from "./fieldFocus";
+import { SendIcon } from "./SendIcon";
 import styles from "./post-comments.module.css";
 
 export function WebmentionForm(props: {
   target: string;
+  pointerOpened: boolean;
   onVerified: () => void;
 }) {
+  const [source, setSource] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [message, setMessage] = createSignal("");
+  const { pointerFocus, trackPointer } = createFieldFocus(
+    () => props.pointerOpened,
+  );
+  const canSubmit = () => !busy() && source().trim().length > 0;
+  const submitLabel = () => (busy() ? "Checking link…" : "Submit link");
+  let input: HTMLInputElement | undefined;
 
-  async function send(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
+  onMount(() => input?.focus());
+
+  async function send(event: SubmitEvent) {
     event.preventDefault();
-    if (busy()) return;
-    const source = new FormData(event.currentTarget).get("source");
-    if (typeof source !== "string") return;
+    if (!canSubmit()) return;
+
+    const url = source().trim();
+    if (!/^https?:\/\//i.test(url) || !URL.canParse(url)) {
+      setMessage("Enter a full URL starting with https:// or http://.");
+      return;
+    }
+
     setBusy(true);
     setMessage("");
     try {
       const response = await fetch("/api/webmention", {
         method: "POST",
-        body: new URLSearchParams({ source, target: props.target }),
+        body: new URLSearchParams({ source: url, target: props.target }),
       });
       setMessage(
         response.ok
@@ -36,36 +53,48 @@ export function WebmentionForm(props: {
 
   return (
     <form
-      class={styles["comments-form"]}
+      class={styles["comment-composer"]}
       aria-label="Respond on your own website"
+      aria-busy={busy()}
+      data-pointer-focus={pointerFocus() ? "" : undefined}
+      noValidate
+      onPointerDown={trackPointer}
       onSubmit={(event) => void send(event)}
     >
-      <p>
-        Write on your own site and <a href={props.target}>link to this post</a>.
-        If your site does not send link notifications, submit your response’s
-        URL here.
+      <p class={styles["webmention-hint"]} id="webmention-hint">
+        Link to <a href={props.target}>this post</a> from your page, then paste
+        its URL.
       </p>
-      <label class={styles["comments-name"]}>
-        Response URL
+      <div
+        classList={{
+          [styles["composer-surface"]!]: true,
+          [styles["webmention-field"]!]: true,
+        }}
+      >
         <input
+          ref={input}
+          class={styles["composer-url"]}
+          aria-label="Response URL"
+          aria-describedby="webmention-hint"
+          placeholder="Response URL"
           type="url"
           name="source"
-          required
           maxLength={4096}
+          value={source()}
           disabled={busy()}
+          onInput={(event) => {
+            setSource(event.currentTarget.value);
+            setMessage("");
+          }}
         />
-      </label>
-      <div class={styles["comments-form-actions"]}>
         <button
           type="submit"
-          classList={{
-            [styles["comments-action"]!]: true,
-            [styles["comments-submit"]!]: true,
-            ["zaduma-hover-before"]: true,
-          }}
-          disabled={busy()}
+          class={styles["composer-icon"]}
+          aria-label={submitLabel()}
+          title={submitLabel()}
+          disabled={!canSubmit()}
         >
-          {busy() ? "Checking link…" : "Submit link"}
+          <SendIcon />
         </button>
       </div>
       <p class={styles["comments-status"]} role="status">

@@ -91,8 +91,7 @@
 
 .comments-status,
 .comments-meta time,
-.comments-parent,
-.comments-form :is(label, [role="alert"]) {
+.comments-parent {
   color: var(--comment-muted);
   font: 400 var(--comment-size)/1.4 var(--font-sans);
 }
@@ -230,40 +229,6 @@
   margin-block-start: 0.5rem;
 }
 
-.comments-form {
-  display: grid;
-  max-width: 38rem;
-  gap: 0.33rem;
-  margin-block: 0.5rem 0.85rem;
-  padding-block-start: 0.5rem;
-}
-
-.comments-form :is(input, textarea, pre) {
-  min-width: 0;
-  padding: 0.42rem 0.55rem;
-  font: 400 var(--comment-size)/1.5 var(--font-sans);
-  border: 1px solid var(--comment-field);
-  background: var(--comment-paper);
-  color: var(--comment-ink);
-  caret-color: var(--comment-accent);
-}
-
-.comments-name {
-  display: grid;
-  gap: 0.33rem;
-}
-
-.comments-form input {
-  width: min(100%, 16rem);
-}
-
-.comments-form-actions {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 0.1rem 0.5rem;
-}
-
 .comment-composer {
   --composer-text-inset: 9px;
   margin-block: 0.5rem 0.65rem;
@@ -303,7 +268,8 @@
   outline-offset: 2px;
 }
 
-.comment-composer:not([data-pointer-focus]) .composer-name:focus-visible {
+.comment-composer:not([data-pointer-focus])
+  :is(.composer-name, .composer-url):focus-visible {
   background-color: color-mix(
     in srgb,
     var(--comment-ink) 5%,
@@ -336,10 +302,6 @@
   font-size: 0.6875rem;
 }
 
-.composer-actions {
-  display: flex;
-}
-
 .comment-composer .composer-icon {
   display: inline-grid;
   place-items: center;
@@ -352,6 +314,32 @@
 
 .comment-composer .composer-icon[type="submit"] {
   color: var(--comment-accent);
+}
+
+.comment-composer .composer-icon:focus-visible {
+  outline-offset: 1px;
+}
+
+.webmention-hint {
+  margin-block-end: 0.4rem;
+  color: var(--comment-muted);
+}
+
+.webmention-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: stretch;
+  padding: 3px 4px 3px 0;
+}
+
+.comment-composer .composer-url {
+  min-inline-size: 0;
+  padding-inline: var(--composer-text-inset);
+  caret-color: var(--comment-accent);
+}
+
+.webmention-field .composer-icon {
+  align-self: center;
 }
 
 .composer-icon svg {
@@ -439,19 +427,8 @@
   background: var(--comment-soft);
 }
 
-.comments-submit {
-  border: 1px solid var(--comment-field);
-  background: var(--comment-paper);
-  padding-inline: 0.6rem;
-}
-
-.comments-submit:hover {
-  background: var(--comment-soft);
-}
-
 @media (pointer: coarse) {
-  .comments-write,
-  .comments-form-actions button {
+  .comments-write {
     min-height: 44px;
   }
   .comments-meta .comments-action {
@@ -476,8 +453,4 @@
   text-decoration: underline;
   text-decoration-color: var(--comment-line);
   text-underline-offset: 0.2em;
-}
-
-.comments-form input[type="url"] {
-  width: 100%;
 }

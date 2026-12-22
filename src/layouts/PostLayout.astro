@@ -2,7 +2,6 @@
 import type { MarkdownHeading, MDXInstance } from "astro";
 
 import { discussionPosts } from "../lib/comments/postCatalog";
-import { PostComments } from "../lib/comments/PostComments";
 import { articleUrl } from "../lib/comments/urls";
 
 import { socialCardOf } from "../lib/createOgImageLink";
@@ -35,6 +34,11 @@ const description = frontmatter.description || "";
 
 const canonical = articleUrl(SITE_URL, frontmatter.path);
 const discussion = discussionPosts.get(frontmatter.path);
+const commentsModule =
+  __COMMENTS_CONFIGURED__ && discussion?.acceptsComments
+    ? await import("./PostDiscussion.astro")
+    : undefined;
+const PostDiscussion = commentsModule?.default;
 
 // TODO(downstream): set author (Person/Organization) per site.
 const postSchema = blogPostingSchema({
@@ -89,12 +93,8 @@ const postSchema = blogPostingSchema({
     <slot />
   </main>
   {
-    discussion?.acceptsComments && (
-      <PostComments
-        client:visible
-        postPath={frontmatter.path}
-        canonical={canonical}
-      />
+    PostDiscussion && (
+      <PostDiscussion postPath={frontmatter.path} canonical={canonical} />
     )
   }
   <ImageLightbox client:load />

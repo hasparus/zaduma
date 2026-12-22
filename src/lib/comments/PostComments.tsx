@@ -81,7 +81,11 @@ export function PostComments(props: { postPath: string; canonical: string }) {
   onMount(() => void load());
   onCleanup(() => controller.abort());
 
-  function openComposer(id: string, event: MouseEvent) {
+  function toggleComposer(id: string, event: MouseEvent) {
+    if (composing() === id) {
+      closeComposer(id);
+      return;
+    }
     setPointerOpened(event.detail > 0);
     setNotice(undefined);
     setExternalOpen(false);
@@ -135,7 +139,6 @@ export function PostComments(props: { postPath: string; canonical: string }) {
           pointerOpened={pointerOpened()}
           initial={drafts.get(properties.id)?.draft ?? { name: "", body: "" }}
           onDraft={(draft) => drafts.set(properties.id, { draft })}
-          onCancel={() => closeComposer(properties.id)}
           onSubmit={(draft) => submit(properties.id, draft)}
         />
       </Show>
@@ -217,7 +220,7 @@ export function PostComments(props: { postPath: string; canonical: string }) {
               }}
               aria-label={"Reply to " + comment().name}
               aria-expanded={composing() === comment().id}
-              onClick={(event) => openComposer(comment().id, event)}
+              onClick={(event) => toggleComposer(comment().id, event)}
             >
               Reply
             </button>
@@ -280,7 +283,7 @@ export function PostComments(props: { postPath: string; canonical: string }) {
                 ["zaduma-hover-before"]: true,
               }}
               aria-expanded={composing() === "new"}
-              onClick={(event) => openComposer("new", event)}
+              onClick={(event) => toggleComposer("new", event)}
             >
               Comment
             </button>
@@ -292,7 +295,8 @@ export function PostComments(props: { postPath: string; canonical: string }) {
               }}
               aria-expanded={externalOpen()}
               aria-controls="external-comment"
-              onClick={() => {
+              onClick={(event) => {
+                setPointerOpened(event.detail > 0);
                 setComposing(undefined);
                 setExternalOpen(!externalOpen());
               }}
@@ -326,6 +330,7 @@ export function PostComments(props: { postPath: string; canonical: string }) {
         <Show when={externalOpen()}>
           <WebmentionForm
             target={props.canonical}
+            pointerOpened={pointerOpened()}
             onVerified={() => void load(false)}
           />
         </Show>

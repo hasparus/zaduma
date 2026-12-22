@@ -102,7 +102,7 @@ test("the enabled post uses one discussion and advertises the receiver", async (
   const reply = discussion.getByRole("form", { name: "Reply to Mira" });
   const guestName = reply.getByLabel("Name", { exact: true });
   const replyBody = reply.getByLabel("Reply", { exact: true });
-  await expect(guestName).toHaveAttribute("placeholder", "Your name");
+  await expect(guestName).toHaveAttribute("placeholder", "Name (optional)");
   await expect(guestName).toHaveCSS("border-bottom-width", "0px");
   await expect(replyBody).toHaveAccessibleDescription("markdown supported");
   await expect(
@@ -131,8 +131,14 @@ test("the enabled post uses one discussion and advertises the receiver", async (
   const form = discussion.getByRole("form", {
     name: "Respond on your own website",
   });
-  await form.getByLabel("Response URL").fill(externalUrl);
-  await form.getByRole("button", { name: "Submit link" }).click();
+  const input = form.getByLabel("Response URL");
+  const send = form.getByRole("button", { name: "Submit link" });
+  await expect(send).toBeDisabled();
+  await input.fill("not a URL");
+  await send.click();
+  await expect(form.getByRole("status")).toContainText("Enter a full URL");
+  await input.fill(externalUrl);
+  await send.click();
   const responseUrl = form.getByLabel("Response URL");
   await expect(responseUrl).toHaveCSS("font-size", "14px");
   await expect(form.getByRole("status")).toContainText("Link checked.");
@@ -209,7 +215,7 @@ test("reopening a draft preserves its retry ID and newer edits survive a late re
   await submit.click();
   await expect(form.getByRole("alert")).toHaveText("Try again.");
 
-  await form.getByRole("button", { name: "Cancel" }).click();
+  await open.click();
   await open.click();
   await expect(body).toHaveValue("Original draft");
   await submit.click();
@@ -252,7 +258,17 @@ test("composer focus distinguishes pointer clicks from keyboard navigation", asy
   const surface = form.locator(":scope > div").first();
   const textarea = form.getByLabel("Comment", { exact: true });
   const input = form.getByLabel("Name", { exact: true });
+  const send = form.getByRole("button", {
+    name: "Submit comment",
+    exact: true,
+  });
   await expect(textarea).toBeFocused();
+  await expect(send).toBeDisabled();
+  await expect(form.getByRole("button", { name: "Cancel" })).toHaveCount(0);
+  await textarea.fill(" ");
+  await expect(send).toBeDisabled();
+  await textarea.fill("A comment without a name.");
+  await expect(send).toBeEnabled();
   await expect(textarea).toHaveCSS("outline-style", "none");
   await expect(surface).toHaveCSS("outline-style", "none");
 
@@ -266,4 +282,8 @@ test("composer focus distinguishes pointer clicks from keyboard navigation", asy
   await expect(input).toBeFocused();
   await expect(input).toHaveCSS("outline-style", "none");
   await expect(input).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await page.keyboard.press("Tab");
+  await expect(send).toBeFocused();
+  await expect(send).toHaveCSS("outline-offset", "1px");
+  await expect(send).toHaveCSS("width", "32px");
 });

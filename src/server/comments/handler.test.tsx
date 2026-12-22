@@ -39,7 +39,7 @@ beforeEach(async () => {
 afterEach(() => db.close());
 
 async function submit(
-  draft: { id: string; parentId: string | null; name: string; body: string },
+  draft: { id: string; parentId: string | null; name?: string; body: string },
   url = endpoint,
   from = origin,
   mediaType = "application/json",
@@ -63,6 +63,31 @@ async function visible() {
 }
 
 describe("comments endpoint", () => {
+  test("accepts anonymous comments and replies, while rejecting empty messages", async () => {
+    const comment = {
+      id: crypto.randomUUID(),
+      parentId: null,
+      body: "A comment without a name.",
+    };
+    expect(await submit(comment)).toBe(201);
+    expect(await submit({ ...comment, name: " " })).toBe(201);
+    const reply = {
+      id: crypto.randomUUID(),
+      parentId: comment.id,
+      name: "",
+      body: "A reply without a name.",
+    };
+    expect(await submit(reply)).toBe(201);
+    expect(
+      await submit({ ...comment, id: crypto.randomUUID(), body: " " }),
+    ).toBe(400);
+    const comments = await visible();
+    expect(comments.map(({ name }) => name)).toEqual([
+      "Anonymous",
+      "Anonymous",
+    ]);
+  });
+
   test("publishes Markdown immediately, deduplicates retries, and hides descendants", async () => {
     const parent = {
       id: crypto.randomUUID(),

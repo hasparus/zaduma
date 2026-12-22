@@ -91,7 +91,6 @@ try {
     .getByRole("button", { name: "Comment", exact: true })
     .click();
   const form = discussion.getByRole("form", { name: "Leave a comment" });
-  await form.getByLabel("Name", { exact: true }).fill(author);
   await form.getByLabel("Comment", { exact: true }).fill(body);
   const [submitted] = await Promise.all([
     page.waitForResponse(
@@ -108,8 +107,8 @@ try {
     .getByText(body, { exact: true })
     .waitFor({ state: "visible" });
   const { rows } = await db.execute({
-    sql: "SELECT id FROM comments WHERE post_path = ? AND name = ? AND body = ? AND status = 'visible'",
-    args: [post, author, body],
+    sql: "SELECT id FROM comments WHERE post_path = ? AND name = 'Anonymous' AND body = ? AND status = 'visible'",
+    args: [post, body],
   });
   assert.equal(
     rows.length,
@@ -118,7 +117,7 @@ try {
   );
   // eslint-disable-next-line no-console -- Report the smoke test result.
   console.log(
-    "Preview comment persisted after reload and was found in disposable Turso.",
+    "Anonymous Preview comment persisted after reload and was found in disposable Turso.",
   );
 } finally {
   try {
@@ -126,12 +125,12 @@ try {
     await db.batch(
       [
         {
-          sql: "DELETE FROM native_comment_submissions WHERE comment_id IN (SELECT id FROM comments WHERE post_path = ? AND name = ? AND body = ?)",
-          args: [post, author, body],
+          sql: "DELETE FROM native_comment_submissions WHERE comment_id IN (SELECT id FROM comments WHERE post_path = ? AND name = 'Anonymous' AND body = ?)",
+          args: [post, body],
         },
         {
-          sql: "DELETE FROM comments WHERE id = ? OR (post_path = ? AND name = ? AND body = ?)",
-          args: [probe, post, author, body],
+          sql: "DELETE FROM comments WHERE id = ? OR (post_path = ? AND name = 'Anonymous' AND body = ?)",
+          args: [probe, post, body],
         },
       ],
       "write",
