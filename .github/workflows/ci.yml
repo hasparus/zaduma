@@ -9,6 +9,9 @@ on:
 
 jobs:
   build-and-deploy:
+    concurrency:
+      group: ${{ github.ref_name == 'main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && 'production-deploy' || format('ci-{0}', github.run_id) }}
+      cancel-in-progress: false
     if: >-
       github.event_name != 'pull_request_target'
       || contains(github.event.pull_request.labels.*.name, 'trusted')
@@ -65,6 +68,9 @@ jobs:
 
       - name: Comments unit tests
         run: pnpm test:comments-unit
+
+      - name: Comments migration tests
+        run: node --test .github/scripts/migrate-comments.test.mjs
 
       - name: Build
         run: pnpm build

@@ -49,6 +49,13 @@ const externalLabels = {
   repost: "Repost",
 };
 
+interface DraftState {
+  draft: CommentDraft;
+  id?: string;
+  busy?: boolean;
+  error?: string;
+}
+
 export function PostComments(props: { postPath: string; canonical: string }) {
   const [comments, setComments] = createSignal<PublicComment[]>([]);
   const [loadState, setLoadState] = createSignal<"loading" | "ready" | "error">(
@@ -59,7 +66,8 @@ export function PostComments(props: { postPath: string; canonical: string }) {
   const [externalOpen, setExternalOpen] = createSignal(false);
   const [folded, setFolded] = createSignal<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = createSignal<{ subject: string; text: string }>();
-  const drafts = new Map<string, { draft: CommentDraft; id?: string }>();
+  const [drafts, setDrafts] = createSignal(new Map<string, DraftState>());
+  const [refreshFailed, setRefreshFailed] = createSignal(false);
   const discussion = createMemo(() => groupThreads(comments()));
   const controller = new AbortController();
   const endpoint = () =>
@@ -69,6 +77,7 @@ export function PostComments(props: { postPath: string; canonical: string }) {
 
   async function load(showLoading = true) {
     const read = ++latestRead;
+    setRefreshFailed(false);
     if (showLoading) setLoadState("loading");
     try {
       const response = await fetch(endpoint(), { signal: controller.signal });
@@ -78,8 +87,9 @@ export function PostComments(props: { postPath: string; canonical: string }) {
       setComments(result.comments);
       setLoadState("ready");
     } catch {
-      if (showLoading && read === latestRead && !controller.signal.aborted)
-        setLoadState("error");
+      if (read !== latestRead || controller.signal.aborted) return;
+      if (showLoading) setLoadState("error");
+      else setRefreshFailed(true);
     }
   }
 
@@ -102,30 +112,58 @@ export function PostComments(props: { postPath: string; canonical: string }) {
     document.getElementById("comment-action-" + id)?.focus();
   }
 
-  async function submit(subject: string, draft: CommentDraft) {
-    const entry = drafts.get(subject) ?? { draft };
-    entry.id ??= crypto.randomUUID();
-    drafts.set(subject, entry);
-    const response = await fetch(endpoint(), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...draft,
-        id: entry.id,
-        parentId: subject === "new" ? null : subject,
-      }),
+  function saveDraft(subject: string, entry?: DraftState) {
+    setDrafts((current) => {
+      const next = new Map(current);
+      if (entry) next.set(subject, entry);
+      else next.delete(subject);
+      return next;
     });
-    if (!response.ok) {
-      const error = (await response.json().catch(() => null)) as {
-        message?: string;
-      } | null;
-      throw new Error(
-        error?.message ?? "Could not submit your comment. Try again.",
-      );
+  }
+
+  async function submit(subject: string, draft: CommentDraft) {
+    const current = drafts().get(subject);
+    if (current?.busy) return;
+
+    const pending = {
+      draft,
+      id: current?.id ?? crypto.randomUUID(),
+      busy: true,
+    };
+    saveDraft(subject, pending);
+    try {
+      const response = await fetch(endpoint(), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...draft,
+          id: pending.id,
+          parentId: subject === "new" ? null : subject,
+        }),
+      });
+      if (!response.ok) {
+        const error = (await response.json().catch(() => null)) as {
+          message?: string;
+        } | null;
+        throw new Error(
+          error?.message ?? "Could not submit your comment. Try again.",
+        );
+      }
+    } catch (error) {
+      if (drafts().get(subject) === pending)
+        saveDraft(subject, {
+          ...pending,
+          busy: false,
+          error:
+            error instanceof Error
+              ? error.message
+              : "Could not submit your comment.",
+        });
+      return;
     }
     void load(false);
-    if (drafts.get(subject) !== entry) return;
-    drafts.delete(subject);
+    if (drafts().get(subject) !== pending) return;
+    saveDraft(subject);
     if (composing() === subject) closeComposer(subject);
     setNotice({
       subject,
@@ -134,6 +172,7 @@ export function PostComments(props: { postPath: string; canonical: string }) {
   }
 
   function Composer(properties: { id: string; name?: string }) {
+    const entry = () => drafts().get(properties.id);
     return (
       <Show when={composing() === properties.id}>
         <CommentForm
@@ -142,9 +181,11 @@ export function PostComments(props: { postPath: string; canonical: string }) {
           }
           isReply={properties.id !== "new"}
           pointerOpened={pointerOpened()}
-          initial={drafts.get(properties.id)?.draft ?? { name: "", body: "" }}
-          onDraft={(draft) => drafts.set(properties.id, { draft })}
-          onSubmit={(draft) => submit(properties.id, draft)}
+          initial={entry()?.draft ?? { name: "", body: "" }}
+          busy={entry()?.busy ?? false}
+          error={entry()?.error ?? ""}
+          onDraft={(draft) => saveDraft(properties.id, { draft })}
+          onSubmit={(draft) => void submit(properties.id, draft)}
         />
       </Show>
     );
@@ -323,11 +364,16 @@ export function PostComments(props: { postPath: string; canonical: string }) {
         </Show>
       </header>
       <SubmissionNotice id="new" />
-      <Show when={loadState() === "loading"}>
-        <p class={commentStatus}>Loading comments…</p>
-      </Show>
+      <p class={commentStatus} role="status">
+        {loadState() === "loading"
+          ? "Loading comments…"
+          : loadState() === "error"
+            ? "Comments are temporarily unavailable."
+            : refreshFailed()
+              ? "Could not refresh comments."
+              : ""}
+      </p>
       <Show when={loadState() === "error"}>
-        <p class={commentStatus}>Comments are temporarily unavailable.</p>
         <button
           type="button"
           class={commentAction}
@@ -335,6 +381,16 @@ export function PostComments(props: { postPath: string; canonical: string }) {
           onClick={() => void load()}
         >
           Try again
+        </button>
+      </Show>
+      <Show when={refreshFailed()}>
+        <button
+          type="button"
+          class={commentAction}
+          classList={{ "text-(--comment-muted)": true }}
+          onClick={() => void load(false)}
+        >
+          Retry loading comments
         </button>
       </Show>
       <Composer id="new" />

@@ -118,11 +118,16 @@ export function verifyWebmention(
       $(node).closest(".h-entry, .hentry").toArray(),
     ),
   );
-  const items = [...linkedEntries].flatMap((node) =>
-    mf2($.html(node), { baseUrl: base.href }).items.filter((item) =>
-      item.type?.includes("h-entry"),
-    ),
-  );
+  const items: Item[] = [];
+  // Nested entry scopes can count the same HTML multiple times.
+  let remaining = response.body.length * 2;
+  for (const node of linkedEntries) {
+    const markup = $.html(node);
+    if (markup.length > remaining) break;
+    remaining -= markup.length;
+    const { items: parsed } = mf2(markup, { baseUrl: base.href });
+    items.push(...parsed.filter((item) => item.type?.includes("h-entry")));
+  }
   const primary =
     items.find((item) =>
       item.properties.url?.some((value) =>

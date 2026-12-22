@@ -144,16 +144,20 @@ function download(
   });
 }
 
-async function resolveBeforeDeadline(url: URL, signal: AbortSignal) {
+async function beforeDeadline<T>(
+  signal: AbortSignal,
+  task: () => Promise<T>,
+): Promise<T> {
   signal.throwIfAborted();
-  const address = resolvePublicAddress(url.hostname);
   let onAbort: (() => void) | undefined;
   const cancelled = new Promise<never>((_, reject) => {
-    onAbort = () => reject(new Error("Webmention DNS lookup timed out"));
+    onAbort = () => reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
   });
   try {
-    return await Promise.race([address, cancelled]);
+    const result = await Promise.race([task(), cancelled]);
+    signal.throwIfAborted();
+    return result;
   } finally {
     if (onAbort) signal.removeEventListener("abort", onAbort);
   }
@@ -167,9 +171,13 @@ export async function fetchPublic(
   let url = webUrl(input.href);
   const signal = AbortSignal.timeout(8000);
   for (let hop = 0; hop <= 5 && url; hop++) {
-    const address = await resolveBeforeDeadline(url, signal);
-    if (hop > 0 && payload !== undefined) await beforePostRedirect?.(url);
-    const response = await download(url, address, signal, payload);
+    const destination = url;
+    const address = await beforeDeadline(signal, () =>
+      resolvePublicAddress(destination.hostname),
+    );
+    if (hop > 0 && payload !== undefined && beforePostRedirect)
+      await beforeDeadline(signal, () => beforePostRedirect(destination));
+    const response = await download(destination, address, signal, payload);
     if (!redirectStatuses.has(response.status)) return response;
     const location = response.headers.get("Location");
     if (!location) return response;

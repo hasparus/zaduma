@@ -1,17 +1,32 @@
 # Comments and Webmentions
 
-1. Set `SITE_URL` in [`src/lib/siteMeta.tsx`](../src/lib/siteMeta.tsx) to your production URL.
-2. In Turso, run the SQL files in [`migrations/`](../migrations/) in filename order. Skip any you've already run.
-3. In Vercel Production, set `COMMENTS_DATABASE_URL` and `COMMENTS_DATABASE_AUTH_TOKEN` for that database. Redeploy.
-4. Try `/features/comments/` on the deployed site. To open another published, listed post for comments, add `comments: true` to its frontmatter.
+1. Set `SITE_URL` in [`src/lib/siteMeta.tsx`](../src/lib/siteMeta.tsx) to your
+   production URL.
+2. Create a Turso database and set `COMMENTS_DATABASE_URL` and
+   `COMMENTS_DATABASE_AUTH_TOKEN` in Vercel Production. The token must have
+   write access.
+3. Deploy from `main` through GitHub Actions. The deployment applies pending
+   [SQL migrations](../migrations/) before publishing the new build and records
+   each migration for future deploys. A database whose schema matches the
+   previous manual setup is adopted in place.
+4. Try `/features/comments/` on the deployed site. To open another published,
+   listed post for comments, add `comments: true` to its frontmatter.
 
-To hide a comment and its replies, change the comment's `status` to `hidden` in Turso. Change it back to `visible` to restore it.
+To hide a comment and its replies, change the comment's `status` to `hidden` in
+Turso. Change it back to `visible` to restore it.
 
 ## Send Webmentions
 
-Add both Turso credentials under the same names as GitHub Actions repository secrets. The workflow scans after production deploys and retries hourly. Run `gh workflow run webmentions.yml --ref main` to scan now.
+Add both Turso credentials under the same names as GitHub Actions repository
+secrets. The workflow scans after production deploys and retries hourly. Run
+`gh workflow run webmentions.yml --ref main` to scan now. Failed deliveries
+remain on their existing retry schedule.
 
 ## Preview smoke test
+
+Configure a disposable Turso database for the PR branch in Vercel Preview. With
+its credentials in your local process environment, run
+`node .github/scripts/migrate-comments.mjs` to initialize it.
 
 With the Vercel CLI signed in and Playwright Chromium installed, pass the unique
 Preview URL to `node .github/scripts/smoke-comments.mjs "$PREVIEW_URL"`. Supply

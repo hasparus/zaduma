@@ -25,7 +25,9 @@ interface Props {
   pointerOpened: boolean;
   initial: CommentDraft;
   onDraft: (draft: CommentDraft) => void;
-  onSubmit: (draft: CommentDraft) => Promise<void>;
+  busy: boolean;
+  error: string;
+  onSubmit: (draft: CommentDraft) => void;
 }
 
 const highlight = markdown();
@@ -33,50 +35,37 @@ const highlight = markdown();
 export function CommentForm(props: Props) {
   const [name, setName] = createSignal(props.initial.name);
   const [body, setBody] = createSignal(props.initial.body);
-  const [busy, setBusy] = createSignal(false);
-  const [error, setError] = createSignal("");
   const { pointerFocus, trackPointer } = createFieldFocus(
     () => props.pointerOpened,
   );
-  const canSubmit = () => !busy() && body().trim().length > 0;
+  const canSubmit = () => !props.busy && body().trim().length > 0;
   let textarea: HTMLTextAreaElement | undefined;
 
   onMount(() => textarea?.focus());
 
   const submitLabel = () =>
-    busy() ? "Submitting…" : props.isReply ? "Submit reply" : "Submit comment";
+    props.busy
+      ? "Submitting…"
+      : props.isReply
+        ? "Submit reply"
+        : "Submit comment";
 
   function updateDraft() {
-    setError("");
     props.onDraft({ name: name(), body: body() });
   }
 
-  async function submit(event: SubmitEvent) {
+  function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (!canSubmit()) return;
-
-    setBusy(true);
-    setError("");
-    try {
-      await props.onSubmit({ name: name(), body: body() });
-    } catch (error_) {
-      setError(
-        error_ instanceof Error
-          ? error_.message
-          : "Could not submit your comment.",
-      );
-    } finally {
-      setBusy(false);
-    }
+    if (canSubmit()) props.onSubmit({ name: name(), body: body() });
   }
 
   return (
     <form
       class="mt-2 mb-[0.65rem] [--composer-text-inset:9px]"
       aria-label={props.subject}
-      aria-busy={busy()}
+      aria-busy={props.busy}
       onPointerDown={trackPointer}
-      onSubmit={(event) => void submit(event)}
+      onSubmit={submit}
     >
       <div
         class={composerSurface}
@@ -96,7 +85,6 @@ export function CommentForm(props: Props) {
             value={body()}
             rows={2}
             maxLength={commentLimits.body}
-            disabled={busy()}
             onInput={(event) => {
               setBody(event.currentTarget.value);
               updateDraft();
@@ -124,7 +112,6 @@ export function CommentForm(props: Props) {
             autocomplete="nickname"
             value={name()}
             maxLength={commentLimits.name}
-            disabled={busy()}
             onInput={(event) => {
               setName(event.currentTarget.value);
               updateDraft();
@@ -147,9 +134,9 @@ export function CommentForm(props: Props) {
           </button>
         </div>
       </div>
-      <Show when={error()}>
+      <Show when={props.error}>
         <p class={commentStatus} role="alert">
-          {error()}
+          {props.error}
         </p>
       </Show>
     </form>

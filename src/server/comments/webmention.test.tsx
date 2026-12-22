@@ -661,6 +661,50 @@ test("withdraws an attempted delivery even when its first completion write fails
   expect(posts).toEqual([originalInbox, replacementInbox, originalInbox]);
 });
 
+test("stops a delivery redirected to its own site", async () => {
+  const remote = "https://receiver.example/article";
+  const endpoint = "https://receiver.example/inbox";
+  const destination = new URL("/receiver", site);
+  const errors: unknown[] = [];
+  const delivered: string[] = [];
+  const fetchPage: typeof fetchPublic = async (
+    url,
+    payload,
+    beforeRedirect,
+  ) => {
+    if (payload !== undefined) {
+      expect(url.href).toBe(endpoint);
+      await beforeRedirect?.(destination);
+      delivered.push(destination.href);
+      return htmlPage(destination, "", 202);
+    }
+    if (url.pathname === "/webmention-sources.txt")
+      return htmlPage(url, target);
+    if (url.href === target)
+      return htmlPage(
+        url,
+        `<div data-webmention-content><a href="${remote}">Link</a></div>`,
+      );
+    if (url.href === remote)
+      return htmlPage(url, "", 200, "<" + endpoint + ">; rel=webmention");
+    throw new Error("Unexpected URL " + url.href);
+  };
+
+  await syncWebmentions(db, new URL(site), fetchPage, (error) =>
+    errors.push(error),
+  );
+  expect(delivered).toEqual([]);
+  expect(errors).toEqual([
+    expect.objectContaining({
+      message: "Cannot deliver a Webmention to this site",
+    }),
+  ]);
+  const { rows } = await db.execute(
+    "SELECT endpoint FROM webmention_recipients",
+  );
+  expect(rows.map((row) => row.endpoint)).toEqual([endpoint]);
+});
+
 test("withdraws a moved article’s old link without publishing from its redirected URL", async () => {
   const remote = "https://receiver.example/article";
   const endpoint = "https://receiver.example/inbox";

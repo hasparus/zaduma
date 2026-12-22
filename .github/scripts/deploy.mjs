@@ -9,8 +9,11 @@
 // which is robust to banners or deprecation notices printed by pnpm/vercel.
 
 import { spawnSync } from "node:child_process";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
 import parseArgs from "yargs-parser";
+
+import { migrateConfiguredComments } from "./migrate-comments.mjs";
 
 const { token, prod } = parseArgs(process.argv.slice(2));
 
@@ -60,6 +63,9 @@ pnpmRun("vercel pull", [
   "--yes",
   `--token=${token}`,
   `--environment=${environment}`,
+  ...(!prod && process.env.REF_NAME
+    ? [`--git-branch=${process.env.REF_NAME}`]
+    : []),
 ]);
 
 // 2. Build project artifacts.
@@ -71,6 +77,13 @@ pnpmRun("vercel build", [
 ]);
 
 await import("./package-comments.mjs");
+
+if (prod) {
+  const productionEnv = parseEnv(
+    readFileSync(".vercel/.env.production.local", "utf8"),
+  );
+  await migrateConfiguredComments(productionEnv);
+}
 
 // 3. Deploy prebuilt artifacts. Capture stdout so we can extract the URL.
 const deployStdout = pnpmRun(

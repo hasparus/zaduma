@@ -174,10 +174,16 @@ test("reopening a draft preserves its retry ID and newer edits survive a late re
     authorUrl: null,
   };
   const ids: string[] = [];
+  let failRefresh = false;
   const retryStarted = Promise.withResolvers<boolean>();
   const finishRetry = Promise.withResolvers<boolean>();
   await page.route("**/api/comments?**", async (route) => {
     if (route.request().method() === "GET") {
+      if (failRefresh) {
+        failRefresh = false;
+        await route.fulfill({ status: 503, json: {} });
+        return;
+      }
       await route.fulfill({ json: { comments: [entry] } });
       return;
     }
@@ -218,23 +224,42 @@ test("reopening a draft preserves its retry ID and newer edits survive a late re
   await open.click();
   await open.click();
   await expect(body).toHaveValue("Original draft");
+  await expect(form.getByRole("alert")).toHaveText("Try again.");
   await submit.click();
   await retryStarted.promise;
   expect(ids[1]).toBe(ids[0]);
 
   await discussion.getByRole("button", { name: "Reply to Mira" }).click();
   await open.click();
+  await expect(
+    form.getByRole("button", { name: "Submitting…" }),
+  ).toBeDisabled();
   await body.fill("Newer draft");
   const response = page.waitForResponse(
     (result) =>
       result.request().method() === "POST" &&
       result.url().includes("/api/comments?"),
   );
+  const refreshed = page.waitForResponse(
+    (result) =>
+      result.request().method() === "GET" &&
+      result.url().includes("/api/comments?"),
+  );
   finishRetry.resolve(true);
   await response;
+  await refreshed;
   await expect(body).toHaveValue("Newer draft");
+  await expect(form.getByRole("alert")).toHaveCount(0);
+  failRefresh = true;
   await submit.click();
   await expect(discussion.getByText("Comment submitted.")).toBeVisible();
+  const refresh = discussion.getByRole("button", {
+    name: "Retry loading comments",
+  });
+  await expect(refresh).toBeVisible();
+  await refresh.click();
+  await expect(refresh).toHaveCount(0);
+  expect(ids).toHaveLength(3);
   expect(ids[2]).not.toBe(ids[1]);
 });
 

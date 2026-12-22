@@ -248,6 +248,7 @@ async function postWebmention(
   source: URL,
   target: URL,
   endpoint: URL,
+  site: URL,
   fetchPage: typeof fetchPublic,
   beforeRedirect?: (destination: URL) => Promise<void>,
 ) {
@@ -258,7 +259,11 @@ async function postWebmention(
   const response = await fetchPage(
     endpoint,
     payload.toString(),
-    beforeRedirect,
+    async (destination) => {
+      if (destination.origin === site.origin)
+        throw new Error("Cannot deliver a Webmention to this site");
+      await beforeRedirect?.(destination);
+    },
   );
   if (response.status < 200 || response.status >= 300) throw failure(response);
 }
@@ -277,11 +282,13 @@ async function deliveryEndpoints(
       args: [source.href, target.href],
     });
     if (rows.length > 0) {
-      return rows.flatMap(({ endpoint, withdrawn }) =>
-        withdrawn === 0 && typeof endpoint === "string"
-          ? [new URL(endpoint)]
-          : [],
-      );
+      return rows
+        .flatMap(({ endpoint, withdrawn }) =>
+          withdrawn === 0 && typeof endpoint === "string"
+            ? [new URL(endpoint)]
+            : [],
+        )
+        .filter((endpoint) => endpoint.origin !== site.origin);
     }
     // Older deliveries may not have a recorded recipient.
   }
@@ -369,6 +376,7 @@ async function deliverWebmentions(
             sourceUrl,
             targetUrl,
             endpoint,
+            site,
             fetchPage,
             withdrawal
               ? undefined
