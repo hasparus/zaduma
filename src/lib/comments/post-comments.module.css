@@ -161,6 +161,9 @@
   --rail-width: 1px;
   --fold-target: 24px;
   --fold-circle: 14px;
+  --fold-start: calc(
+    var(--rail-offset) + var(--rail-width) / 2 - var(--fold-target) / 2
+  );
   position: relative;
   margin-block-start: 0.5rem;
 }
@@ -174,9 +177,7 @@
   position: absolute;
   z-index: 1;
   inset-block-start: 0;
-  inset-inline-start: calc(
-    var(--rail-offset) + var(--rail-width) / 2 - var(--fold-target) / 2
-  );
+  inset-inline-start: var(--fold-start);
   width: var(--fold-target);
   justify-content: center;
   padding: 0;
@@ -213,8 +214,15 @@
   content: "";
   position: absolute;
   inset-block: calc((var(--fold-target) + var(--fold-circle)) / 2) 0;
-  inset-inline-start: var(--rail-offset);
-  border-inline-start: var(--rail-width) solid var(--comment-line);
+  inset-inline-start: var(--fold-start);
+  inline-size: var(--fold-target);
+  /* Center the painted pixel in the same box as the fold button. */
+  background: linear-gradient(
+    to right,
+    transparent calc(50% - var(--rail-width) / 2),
+    var(--comment-line) 0 calc(50% + var(--rail-width) / 2),
+    transparent 0
+  );
   pointer-events: none;
 }
 
