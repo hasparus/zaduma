@@ -679,7 +679,7 @@ test("stops a delivery redirected to its own site", async () => {
       return htmlPage(destination, "", 202);
     }
     if (url.pathname === "/webmention-sources.txt")
-      return htmlPage(url, target);
+      return htmlPage(url, "# Zaduma Webmention sources\n" + target);
     if (url.href === target)
       return htmlPage(
         url,
