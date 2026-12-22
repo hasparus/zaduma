@@ -1,5 +1,5 @@
 /* eslint-disable solid/no-innerhtml -- Yace escapes Markdown source before adding highlight spans. */
-import { createSignal, onMount, Show } from "solid-js";
+import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { markdown } from "yace/highlighters/markdown";
 
 import { commentLimits } from "./config";
@@ -14,6 +14,7 @@ export interface CommentDraft {
 interface Props {
   subject: string;
   isReply: boolean;
+  pointerOpened: boolean;
   initial: CommentDraft;
   onDraft: (draft: CommentDraft) => void;
   onCancel: () => void;
@@ -27,9 +28,21 @@ export function CommentForm(props: Props) {
   const [body, setBody] = createSignal(props.initial.body);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
+  const [pointerFocus, setPointerFocus] = createSignal(false);
   let textarea: HTMLTextAreaElement | undefined;
 
-  onMount(() => textarea?.focus());
+  // Text inputs match :focus-visible even after a pointer click.
+  // Override that heuristic until the next keyboard focus navigation.
+  function onTab(event: KeyboardEvent) {
+    if (event.key === "Tab") setPointerFocus(false);
+  }
+
+  onMount(() => {
+    setPointerFocus(props.pointerOpened);
+    document.addEventListener("keydown", onTab, true);
+    textarea?.focus();
+  });
+  onCleanup(() => document.removeEventListener("keydown", onTab, true));
 
   const submitLabel = () =>
     busy() ? "Submitting…" : props.isReply ? "Submit reply" : "Submit comment";
@@ -67,6 +80,14 @@ export function CommentForm(props: Props) {
       class={styles["comment-composer"]}
       aria-label={props.subject}
       aria-busy={busy()}
+      data-pointer-focus={pointerFocus() ? "" : undefined}
+      onPointerDown={(event) => {
+        if (
+          event.target instanceof HTMLTextAreaElement ||
+          event.target instanceof HTMLInputElement
+        )
+          setPointerFocus(true);
+      }}
       onSubmit={(event) => void submit(event)}
     >
       <div class={styles["composer-surface"]}>

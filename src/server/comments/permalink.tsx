@@ -1,4 +1,4 @@
-import type { Client } from "@libsql/client";
+import type { Client } from "./database";
 
 import { articleUrl, commentIdPattern } from "../../lib/comments/urls";
 

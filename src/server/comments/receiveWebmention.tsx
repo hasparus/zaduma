@@ -1,4 +1,4 @@
-import type { Client } from "@libsql/client";
+import type { Client } from "./database";
 
 import { articleUrl, commentIdPattern } from "../../lib/comments/urls";
 
@@ -149,17 +149,27 @@ export async function receiveWebmention(
   if (verification.status === "fragment-mismatch")
     return reply(400, "The source does not link to the requested fragment.");
   if (verification.status === "unlinked") {
-    return (await retractWebmention(db, source.href, local.url, reservation))
-      ? reply(200, "Webmention withdrawn.")
-      : reply(400, "The source does not link to the target.");
+    const outcome = await retractWebmention(
+      db,
+      source.href,
+      local.url,
+      reservation,
+    );
+    if (outcome === "withdrawn") return reply(200, "Webmention withdrawn.");
+    if (outcome === "unlinked")
+      return reply(400, "The source does not link to the target.");
+    return reply(409, "A newer Webmention check superseded this one.");
   }
-  return (await saveWebmention(
+
+  const outcome = await saveWebmention(
     db,
     source.href,
     local,
     verification.entry,
     reservation,
-  ))
-    ? reply(200, "Webmention verified.")
-    : reply(409, "This discussion no longer accepts this Webmention.");
+  );
+  if (outcome === "saved") return reply(200, "Webmention verified.");
+  if (outcome === "superseded")
+    return reply(409, "A newer Webmention check superseded this one.");
+  return reply(409, "This discussion no longer accepts this Webmention.");
 }

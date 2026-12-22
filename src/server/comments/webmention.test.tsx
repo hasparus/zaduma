@@ -4,10 +4,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { mf2 } from "microformats-parser";
 import { readFileSync } from "node:fs";
 
-import {
-  deliverWebmentions,
-  scanWebmentionSources,
-} from "./deliverWebmentions";
+import { syncWebmentions } from "./deliverWebmentions";
 import { commentPermalink } from "./permalink";
 import {
   fetchPublic,
@@ -256,7 +253,8 @@ describe("Webmention receiving", () => {
     expect(await receive(htmlPage(source, "", 410))).toBe(400);
     page.resolve(backlink);
     const olderResponse = await first;
-    expect(olderResponse.status).toBe(200);
+    expect(olderResponse.status).toBe(409);
+    expect(await olderResponse.text()).toContain("superseded");
     const afterWithdrawal = await db.execute("SELECT id FROM comments");
     expect(afterWithdrawal.rows).toHaveLength(0);
 
@@ -512,10 +510,10 @@ test("rotates failed source scans so later withdrawals still get checked", async
     if (url.href === withdrawn) return htmlPage(url, "", 410);
     throw new Error("Source timed out");
   };
-  await scanWebmentionSources(db, new URL(site), fetchPage);
+  await syncWebmentions(db, new URL(site), fetchPage);
   const first = await db.execute("SELECT revision FROM webmention_deliveries");
   expect(first.rows[0]?.revision).toBe("published");
-  await scanWebmentionSources(db, new URL(site), fetchPage);
+  await syncWebmentions(db, new URL(site), fetchPage);
   const second = await db.execute("SELECT revision FROM webmention_deliveries");
   expect(second.rows[0]?.revision).toBe("removed");
 });
@@ -571,8 +569,7 @@ test("outbound sync retries, re-notifies changed and deleted sources, and ignore
     throw new Error("Unexpected URL " + url.href);
   };
   const sync = async () => {
-    await scanWebmentionSources(db, new URL(site), fetchPage);
-    await deliverWebmentions(db, new URL(site), fetchPage);
+    await syncWebmentions(db, new URL(site), fetchPage);
   };
   await native(rootId, null, "[A link](" + remote + ")");
   await db.execute({
@@ -653,16 +650,14 @@ test("withdraws an attempted delivery even when its first completion write fails
   await db.execute(`CREATE TRIGGER fail_completion BEFORE UPDATE OF processed_revision
     ON webmention_deliveries WHEN NEW.processed_revision IS NOT NULL
     BEGIN SELECT RAISE(FAIL, 'lost completion'); END`);
-  await scanWebmentionSources(db, new URL(site), fetchPage);
-  await deliverWebmentions(db, new URL(site), fetchPage);
+  await syncWebmentions(db, new URL(site), fetchPage);
   expect(posts).toEqual([originalInbox]);
   await db.execute("DROP TRIGGER fail_completion");
 
   body = "<div data-webmention-content>Unlinked article</div>";
   advertised = "https://receiver.example/replacement";
   redirected = replacementInbox;
-  await scanWebmentionSources(db, new URL(site), fetchPage);
-  await deliverWebmentions(db, new URL(site), fetchPage);
+  await syncWebmentions(db, new URL(site), fetchPage);
   expect(posts).toEqual([originalInbox, replacementInbox, originalInbox]);
 });
 
@@ -695,8 +690,7 @@ test("withdraws a moved article’s old link without publishing from its redirec
     throw new Error("Unexpected URL " + url.href);
   };
   const sync = async () => {
-    await scanWebmentionSources(db, new URL(site), fetchPage);
-    await deliverWebmentions(db, new URL(site), fetchPage);
+    await syncWebmentions(db, new URL(site), fetchPage);
   };
   await sync();
   expect(deliveries).toEqual([target]);
@@ -717,4 +711,36 @@ test("withdraws a moved article’s old link without publishing from its redirec
   expect(deliveries).toEqual([target, target]);
   await sync();
   expect(deliveries).toHaveLength(2);
+});
+
+test("reconciles an article once for two deliveries in the same run", async () => {
+  const remote = "https://receiver.example";
+  const urls = [remote + "/one", remote + "/two"];
+  let manifestReads = 0;
+  let articleReads = 0;
+  const deliveries: (string | null)[] = [];
+  const fetchPage: typeof fetchPublic = async (url, payload) => {
+    if (payload !== undefined) {
+      deliveries.push(new URLSearchParams(payload).get("target"));
+      return htmlPage(url, "", 202);
+    }
+    if (url.pathname === "/webmention-sources.txt") {
+      manifestReads++;
+      return htmlPage(url, "# Zaduma Webmention sources\n" + target);
+    }
+    if (url.href === target) {
+      articleReads++;
+      const links = urls
+        .map((href) => `<a href="${href}">Article</a>`)
+        .join("");
+      return htmlPage(url, `<main data-webmention-content>${links}</main>`);
+    }
+    return htmlPage(url, "", 200, `<${remote}/inbox>; rel=webmention`);
+  };
+
+  await syncWebmentions(db, new URL(site), fetchPage);
+
+  expect(manifestReads).toBe(1);
+  expect(articleReads).toBe(1);
+  expect(deliveries.sort()).toEqual(urls);
 });

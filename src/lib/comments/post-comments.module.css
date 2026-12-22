@@ -126,7 +126,7 @@
 }
 
 .comments-copy blockquote {
-  border-inline-start: 1px solid var(--comment-line);
+  border-inline-start: var(--rail-width) solid var(--comment-line);
   padding-inline-start: 0.65em;
   color: var(--comment-muted);
 }
@@ -157,7 +157,8 @@
 }
 
 .comments-replies {
-  --rail-offset: 0.15rem;
+  --rail-offset: 2px;
+  --rail-width: 1px;
   --fold-target: 24px;
   --fold-circle: 14px;
   position: relative;
@@ -173,7 +174,9 @@
   position: absolute;
   z-index: 1;
   inset-block-start: 0;
-  inset-inline-start: calc(var(--rail-offset) + 0.5px - var(--fold-target) / 2);
+  inset-inline-start: calc(
+    var(--rail-offset) + var(--rail-width) / 2 - var(--fold-target) / 2
+  );
   width: var(--fold-target);
   justify-content: center;
   padding: 0;
@@ -197,22 +200,13 @@
   );
 }
 
-.comments-fold-marker::before {
-  content: "";
-  width: 0.3rem;
-  height: 0.3rem;
-  border: solid currentColor;
-  border-width: 0 1px 1px 0;
-  transform: translateY(-1px) rotate(45deg);
-}
-
-.comments-fold[aria-expanded="true"] .comments-fold-marker::before {
-  transform: translateY(1px) rotate(225deg);
+.comments-fold[aria-expanded="false"] .comments-fold-marker svg {
+  transform: rotate(180deg);
 }
 
 .comments-reply-list {
   position: relative;
-  padding-inline-start: calc(var(--rail-offset) + 0.85rem + 1px);
+  padding-inline-start: calc(var(--rail-offset) + 0.85rem + var(--rail-width));
 }
 
 .comments-reply-list::before {
@@ -220,7 +214,7 @@
   position: absolute;
   inset-block: calc((var(--fold-target) + var(--fold-circle)) / 2) 0;
   inset-inline-start: var(--rail-offset);
-  border-inline-start: 1px solid var(--comment-line);
+  border-inline-start: var(--rail-width) solid var(--comment-line);
   pointer-events: none;
 }
 
@@ -283,7 +277,7 @@
 }
 
 .comment-composer :is(textarea, pre) {
-  padding: 0.42rem var(--composer-text-inset);
+  padding: calc(0.42rem + 5px) var(--composer-text-inset) 0.42rem;
   line-height: 1.48;
 }
 
@@ -291,8 +285,22 @@
   caret-color: var(--comment-accent);
 }
 
-.comment-composer textarea:focus-visible {
-  outline-offset: -2px;
+.comment-composer :is(textarea, input):focus {
+  outline: none;
+}
+
+.comment-composer:not([data-pointer-focus])
+  .composer-surface:has(textarea:focus-visible) {
+  outline: 2px solid var(--comment-focus);
+  outline-offset: 2px;
+}
+
+.comment-composer:not([data-pointer-focus]) .composer-name:focus-visible {
+  background-color: color-mix(
+    in srgb,
+    var(--comment-ink) 5%,
+    var(--comment-paper)
+  );
 }
 
 .comment-composer :is(input, textarea)::placeholder {

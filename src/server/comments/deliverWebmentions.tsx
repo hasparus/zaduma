@@ -1,4 +1,4 @@
-import type { Client } from "@libsql/client";
+import type { Client } from "./database";
 import { load } from "cheerio/slim";
 import { createHash } from "node:crypto";
 
@@ -33,7 +33,8 @@ async function observeSource(
   const marker = $("[data-webmention-content]").first();
   // A retired URL can redirect to a page outside the publishing template.
   // Read its links to decide withdrawals without treating it as a new source.
-  if (marker.length === 0 && page.url.href === source.href) return;
+  if (mayPublish && marker.length === 0 && page.url.href === source.href)
+    return;
   const canonicalPath = (url: URL) => url.pathname.replace(/\/+$/, "");
   const canPublish =
     mayPublish &&
@@ -134,7 +135,7 @@ async function productionManifest(site: URL, fetchPage: typeof fetchPublic) {
   return sources;
 }
 
-export async function scanWebmentionSources(
+export async function syncWebmentions(
   db: Client,
   site: URL,
   fetchPage = fetchPublic,
@@ -150,8 +151,7 @@ export async function scanWebmentionSources(
     if (typeof row.id === "string") eligible.add(commentUrl(site.href, row.id));
   }
 
-  // Check all published articles after a deployment. Rotate through the newer
-  // native permalinks and old sources on the periodic run.
+  // Check all listed articles and rotate through other known sources.
   const scheduled = new Map([...eligible].map((url) => [url, 0]));
   for (const row of recorded?.rows ?? []) {
     if (typeof row.url === "string")
@@ -165,31 +165,44 @@ export async function scanWebmentionSources(
       .slice(0, 40)
       .map(([url]) => url),
   ];
-  for (let index = 0; index < sources.length; index += 4) {
-    await Promise.all(
-      sources.slice(index, index + 4).map(async (href) => {
-        const url = webUrl(href);
-        if (!url || url.origin !== site.origin) return;
-        try {
-          // Rotate attempted sources even when the fetch fails or the job stops.
-          await db.execute({
-            sql: `INSERT INTO webmention_sources (url, checked_at) VALUES (?, ?)
-              ON CONFLICT(url) DO UPDATE SET checked_at = excluded.checked_at`,
-            args: [href, Date.now()],
-          });
-          const observed = await observeSource(
-            url,
-            site,
-            eligible.has(href),
-            fetchPage,
-          );
-          if (observed) await rememberSource(db, observed);
-        } catch (error) {
-          report?.(error);
-        }
-      }),
-    );
+
+  const observations = new Map<string, Promise<ObservedSource | undefined>>();
+  async function reconcile(href: string): Promise<ObservedSource | undefined> {
+    const url = webUrl(href);
+    if (!url || url.origin !== site.origin) return;
+    try {
+      // Advance the rotation even when the fetch fails or the job stops.
+      await db.execute({
+        sql: `INSERT INTO webmention_sources (url, checked_at) VALUES (?, ?)
+          ON CONFLICT(url) DO UPDATE SET checked_at = excluded.checked_at`,
+        args: [href, Date.now()],
+      });
+      const observed = await observeSource(
+        url,
+        site,
+        eligible.has(href),
+        fetchPage,
+      );
+      if (observed) await rememberSource(db, observed);
+      return observed;
+    } catch (error) {
+      report?.(error);
+      return undefined;
+    }
   }
+
+  function reconcileOnce(href: string) {
+    const existing = observations.get(href);
+    if (existing) return existing;
+    const pending = reconcile(href);
+    observations.set(href, pending);
+    return pending;
+  }
+
+  for (let index = 0; index < sources.length; index += 4) {
+    await Promise.all(sources.slice(index, index + 4).map(reconcileOnce));
+  }
+  await deliverWebmentions(db, site, reconcileOnce, fetchPage, report);
 }
 
 function failure(response: PublicResponse): Error {
@@ -291,15 +304,13 @@ async function completeDelivery(
   });
 }
 
-export async function deliverWebmentions(
+async function deliverWebmentions(
   db: Client,
   site: URL,
-  fetchPage = fetchPublic,
+  reconcile: (href: string) => Promise<ObservedSource | undefined>,
+  fetchPage: typeof fetchPublic,
   report?: (error: unknown) => void,
 ): Promise<void> {
-  // Gating every run on the deployed manifest avoids sending from previews or
-  // from a local checkout, including when a production build disabled comments.
-  const articles = await productionManifest(site, fetchPage);
   const due = await db.execute({
     sql: `SELECT source, target, revision, attempts FROM webmention_deliveries
       WHERE processed_revision IS NOT revision AND next_attempt_at <= ?
@@ -338,15 +349,9 @@ export async function deliverWebmentions(
     }
 
     try {
-      const mayPublish =
-        articles.has(source) || sourceUrl.pathname.startsWith("/comments/");
-      const page = await observeSource(sourceUrl, site, mayPublish, fetchPage);
-      if (!page) continue;
-      const current = revisionForTarget(page, target);
-      if (current !== revision) {
-        await rememberSource(db, page);
+      const observed = await reconcile(source);
+      if (!observed || revisionForTarget(observed, target) !== revision)
         continue;
-      }
 
       const withdrawal = revision === removed;
       const endpoints = await deliveryEndpoints(

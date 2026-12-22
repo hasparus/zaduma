@@ -50,6 +50,7 @@ export function PostComments(props: { postPath: string; canonical: string }) {
     "loading",
   );
   const [composing, setComposing] = createSignal<string>();
+  const [pointerOpened, setPointerOpened] = createSignal(false);
   const [externalOpen, setExternalOpen] = createSignal(false);
   const [folded, setFolded] = createSignal<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = createSignal<{ subject: string; text: string }>();
@@ -80,7 +81,8 @@ export function PostComments(props: { postPath: string; canonical: string }) {
   onMount(() => void load());
   onCleanup(() => controller.abort());
 
-  function openComposer(id: string) {
+  function openComposer(id: string, event: MouseEvent) {
+    setPointerOpened(event.detail > 0);
     setNotice(undefined);
     setExternalOpen(false);
     setComposing(id);
@@ -130,6 +132,7 @@ export function PostComments(props: { postPath: string; canonical: string }) {
             properties.name ? "Reply to " + properties.name : "Leave a comment"
           }
           isReply={properties.id !== "new"}
+          pointerOpened={pointerOpened()}
           initial={drafts.get(properties.id)?.draft ?? { name: "", body: "" }}
           onDraft={(draft) => drafts.set(properties.id, { draft })}
           onCancel={() => closeComposer(properties.id)}
@@ -214,7 +217,7 @@ export function PostComments(props: { postPath: string; canonical: string }) {
               }}
               aria-label={"Reply to " + comment().name}
               aria-expanded={composing() === comment().id}
-              onClick={() => openComposer(comment().id)}
+              onClick={(event) => openComposer(comment().id, event)}
             >
               Reply
             </button>
@@ -277,9 +280,9 @@ export function PostComments(props: { postPath: string; canonical: string }) {
                 ["zaduma-hover-before"]: true,
               }}
               aria-expanded={composing() === "new"}
-              onClick={() => openComposer("new")}
+              onClick={(event) => openComposer("new", event)}
             >
-              Leave a comment
+              Comment
             </button>
             <button
               type="button"
@@ -294,7 +297,7 @@ export function PostComments(props: { postPath: string; canonical: string }) {
                 setExternalOpen(!externalOpen());
               }}
             >
-              Respond on your own website
+              Webmention
             </button>
           </div>
         </Show>
@@ -359,7 +362,16 @@ export function PostComments(props: { postPath: string; canonical: string }) {
                     <span
                       class={styles["comments-fold-marker"]}
                       aria-hidden="true"
-                    />
+                    >
+                      <svg width="8" height="8" viewBox="0 0 8 8" fill="none">
+                        <path
+                          d="M1.5 5.25 4 2.75l2.5 2.5"
+                          stroke="currentColor"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        />
+                      </svg>
+                    </span>
                     <Show when={!open()}>{label()}</Show>
                   </button>
                   <div

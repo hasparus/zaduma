@@ -1,4 +1,4 @@
-import type { Client } from "@libsql/client";
+import type { Client } from "./database";
 import ipaddr from "ipaddr.js";
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";

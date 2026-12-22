@@ -126,7 +126,7 @@ test("the enabled post uses one discussion and advertises the receiver", async (
     discussion.getByText("I tried it.", { exact: true }),
   ).toBeVisible();
   await discussion
-    .getByRole("button", { name: "Respond on your own website" })
+    .getByRole("button", { name: "Webmention", exact: true })
     .click();
   const form = discussion.getByRole("form", {
     name: "Respond on your own website",
@@ -199,7 +199,7 @@ test("reopening a draft preserves its retry ID and newer edits survive a late re
     "white-space",
     "pre-wrap",
   );
-  const open = discussion.getByRole("button", { name: "Leave a comment" });
+  const open = discussion.getByRole("button", { name: "Comment", exact: true });
   const form = discussion.getByRole("form", { name: "Leave a comment" });
   const body = form.getByLabel("Comment", { exact: true });
   const submit = form.getByRole("button", { name: "Submit comment" });
@@ -230,4 +230,40 @@ test("reopening a draft preserves its retry ID and newer edits survive a late re
   await submit.click();
   await expect(discussion.getByText("Comment submitted.")).toBeVisible();
   expect(ids[2]).not.toBe(ids[1]);
+});
+
+test("composer focus distinguishes pointer clicks from keyboard navigation", async ({
+  page,
+}) => {
+  await page.route("**/api/comments?*", (route) =>
+    route.fulfill({ json: { comments: [] } }),
+  );
+  await page.goto("/features/comments/");
+  const discussion = page.getByRole("region", {
+    name: "Comments",
+    exact: true,
+  });
+  await discussion.scrollIntoViewIfNeeded();
+  const open = discussion.getByRole("button", { name: "Comment", exact: true });
+  await expect(open).toHaveCSS("cursor", "pointer");
+  await open.click();
+
+  const form = discussion.getByRole("form", { name: "Leave a comment" });
+  const surface = form.locator(":scope > div").first();
+  const textarea = form.getByLabel("Comment", { exact: true });
+  const input = form.getByLabel("Name", { exact: true });
+  await expect(textarea).toBeFocused();
+  await expect(textarea).toHaveCSS("outline-style", "none");
+  await expect(surface).toHaveCSS("outline-style", "none");
+
+  await input.click();
+  await expect(input).toHaveCSS("outline-style", "none");
+  await expect(input).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await page.keyboard.press("Shift+Tab");
+  await expect(textarea).toBeFocused();
+  await expect(surface).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Tab");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveCSS("outline-style", "none");
+  await expect(input).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 });

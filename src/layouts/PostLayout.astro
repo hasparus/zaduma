@@ -1,8 +1,7 @@
 ---
 import type { MarkdownHeading, MDXInstance } from "astro";
 
-import { commentsConfigured } from "../lib/comments/availability";
-import { postAllowsComments } from "../lib/comments/config";
+import { discussionPosts } from "../lib/comments/postCatalog";
 import { PostComments } from "../lib/comments/PostComments";
 import { articleUrl } from "../lib/comments/urls";
 
@@ -35,9 +34,7 @@ const date = new Date(frontmatter.date);
 const description = frontmatter.description || "";
 
 const canonical = articleUrl(SITE_URL, frontmatter.path);
-const commentsEnabled = commentsConfigured && postAllowsComments(frontmatter);
-const outgoingEnabled =
-  commentsConfigured && !frontmatter.draft && !frontmatter.hidden;
+const discussion = discussionPosts.get(frontmatter.path);
 
 // TODO(downstream): set author (Person/Organization) per site.
 const postSchema = blogPostingSchema({
@@ -55,13 +52,13 @@ const postSchema = blogPostingSchema({
 >
   <JsonLd data={postSchema} slot="head" />
   {
-    commentsEnabled && (
+    discussion?.acceptsComments && (
       <link slot="head" rel="webmention" href="/api/webmention" />
     )
   }
   <main
     class="zaduma-prose py-4"
-    data-webmention-content={outgoingEnabled ? "" : undefined}
+    data-webmention-content={discussion?.sendsWebmentions ? "" : undefined}
   >
     <header
       class="flex flex-col items-start justify-between sm:flex-row sm:items-center"
@@ -92,7 +89,7 @@ const postSchema = blogPostingSchema({
     <slot />
   </main>
   {
-    commentsEnabled && (
+    discussion?.acceptsComments && (
       <PostComments
         client:visible
         postPath={frontmatter.path}

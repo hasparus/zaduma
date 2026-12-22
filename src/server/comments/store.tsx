@@ -1,4 +1,4 @@
-import type { Client, Row } from "@libsql/client";
+import type { Client, Row } from "./database";
 
 import type { InteractionKind, PublicComment } from "../../lib/comments/config";
 import { commentMarkdown } from "../../lib/comments/markdown";
@@ -109,7 +109,7 @@ export async function listVisibleComments(
     sql: visibleTree + " SELECT * FROM visible ORDER BY created_at, id",
     args: { post: postPath },
   });
-  return result.rows.map((row) => publicComment(row, site));
+  return result.rows.map((row: Row) => publicComment(row, site));
 }
 
 export async function visibleComment(
@@ -192,7 +192,7 @@ export async function submitComment(
         args: [draft.id, bucket, received + nativeSubmissionWindow],
       },
       {
-        sql: `SELECT min(expires_at) AS retry_at ${nativeSubmissionBudget} HAVING count(*) >= :quota`,
+        sql: `SELECT CASE WHEN count(*) >= :quota THEN min(expires_at) END AS retry_at ${nativeSubmissionBudget}`,
         args: { bucket, received, quota: nativeSubmissionQuota },
       },
     ],
@@ -268,7 +268,7 @@ export async function startWebmentionVerification(
 // The generation prevents an expired request from matching a recreated pair.
 const applyVerification = `UPDATE webmention_verifications SET applied_version = :version
   WHERE source = :source AND target = :target AND generation = :generation AND applied_version < :version`;
-const currentVerification = `EXISTS (
+const currentVerification = `changes() = 1 AND EXISTS (
   SELECT 1 FROM webmention_verifications
   WHERE source = :source AND target = :target AND generation = :generation AND applied_version = :version
 )`;
@@ -279,7 +279,7 @@ export async function saveWebmention(
   target: LocalTarget,
   entry: ExternalInteraction,
   verification: Verification,
-): Promise<boolean> {
+): Promise<"saved" | "superseded" | "unavailable"> {
   const pair = { source, target: target.url, ...verification };
   const [applied, saved] = await db.batch(
     [
@@ -313,7 +313,8 @@ export async function saveWebmention(
     ],
     "write",
   );
-  return applied?.rowsAffected === 0 || saved?.rowsAffected === 1;
+  if (applied?.rowsAffected !== 1) return "superseded";
+  return saved?.rowsAffected === 1 ? "saved" : "unavailable";
 }
 
 export async function retractWebmention(
@@ -321,9 +322,9 @@ export async function retractWebmention(
   source: string,
   target: string,
   verification: Verification,
-): Promise<boolean> {
+): Promise<"withdrawn" | "superseded" | "unlinked"> {
   const pair = { source, target, ...verification };
-  const [, withdrawn] = await db.batch(
+  const [applied, withdrawn] = await db.batch(
     [
       { sql: applyVerification, args: pair },
       {
@@ -334,5 +335,6 @@ export async function retractWebmention(
     ],
     "write",
   );
-  return withdrawn?.rowsAffected === 1;
+  if (applied?.rowsAffected !== 1) return "superseded";
+  return withdrawn?.rowsAffected === 1 ? "withdrawn" : "unlinked";
 }

@@ -2,10 +2,7 @@ import { createClient } from "@libsql/client/web";
 
 import { SITE_URL } from "../../lib/siteMeta";
 
-import {
-  deliverWebmentions,
-  scanWebmentionSources,
-} from "./deliverWebmentions";
+import { syncWebmentions } from "./deliverWebmentions";
 import {
   expireNativeCommentSubmissions,
   expireWebmentionVerifications,
@@ -47,8 +44,7 @@ async function sync(): Promise<void> {
       expireWebmentionVerifications(db),
       expireNativeCommentSubmissions(db),
     ]);
-    await scanWebmentionSources(db, site, undefined, report);
-    await deliverWebmentions(db, site, undefined, report);
+    await syncWebmentions(db, site, undefined, report);
   } finally {
     db.close();
   }
