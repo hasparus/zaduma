@@ -82,6 +82,10 @@ if (prod) {
   const productionEnv = parseEnv(
     readFileSync(".vercel/.env.production.local", "utf8"),
   );
+  if (process.env.COMMENTS_DATABASE_AUTH_TOKEN) {
+    productionEnv.COMMENTS_DATABASE_AUTH_TOKEN =
+      process.env.COMMENTS_DATABASE_AUTH_TOKEN;
+  }
   await migrateConfiguredComments(productionEnv);
 }
 

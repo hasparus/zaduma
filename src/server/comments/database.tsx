@@ -1,4 +1,4 @@
-import type { createClient } from "@libsql/client/web";
+import type { createCommentsClient } from "./client.mjs";
 
-export type Client = ReturnType<typeof createClient>;
+export type Client = ReturnType<typeof createCommentsClient>;
 export type Row = Awaited<ReturnType<Client["execute"]>>["rows"][number];

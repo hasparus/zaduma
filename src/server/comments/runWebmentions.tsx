@@ -1,7 +1,6 @@
-import { createClient } from "@libsql/client/web";
-
 import { SITE_URL } from "../../lib/siteMeta";
 
+import { createCommentsClient } from "./client.mjs";
 import { syncWebmentions } from "./deliverWebmentions";
 import {
   expireNativeCommentSubmissions,
@@ -27,7 +26,7 @@ async function sync(): Promise<void> {
       "COMMENTS_DATABASE_AUTH_TOKEN is required for production Webmentions",
     );
 
-  const db = createClient({
+  const db = createCommentsClient({
     url: env.COMMENTS_DATABASE_URL,
     authToken: env.COMMENTS_DATABASE_AUTH_TOKEN,
   });

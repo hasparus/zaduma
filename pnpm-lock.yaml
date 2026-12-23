@@ -43,6 +43,9 @@ importers:
       '@tailwindcss/postcss':
         specifier: 4.3.1
         version: 4.3.1
+      '@tursodatabase/serverless':
+        specifier: 1.4.1
+        version: 1.4.1
       '@types/react':
         specifier: ^19.3.0
         version: 19.3.0
@@ -2561,6 +2564,9 @@ packages:
 
   '@ts-morph/common@0.11.1':
     resolution: {integrity: sha512-7hWZS0NRpEsNV8vWJzg7FEz6V8MaLNeJOmwmghqUXTpzk16V1LLZhdo+4QvE/+zv4cVci0OviuJFnqhEfoV3+g==}
+
+  '@tursodatabase/serverless@1.4.1':
+    resolution: {integrity: sha512-kcbGx0zb0Js4WnIrIF4AlsK3gzryRdTyUQev/9UbxtcH/iyk7u0Rk+l7dWdPC/5Ymu1WlbSyn4oUb02eNbn6Mw==}
 
   '@tybys/wasm-util@0.10.3':
     resolution: {integrity: sha512-F3fo1MYrRJYL3zER0OUOmkutjr1Vp23m7OsSgp7nq4SP6OqX6C/56XFIPAl5bt3zaBRjmW7SGz3u/6LwFpYcOg==}
@@ -9635,6 +9641,8 @@ snapshots:
       mkdirp: 1.0.4
       path-browserify: 1.0.1
     optional: true
+
+  '@tursodatabase/serverless@1.4.1': {}
 
   '@tybys/wasm-util@0.10.3':
     dependencies:
