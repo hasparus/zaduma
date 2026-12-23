@@ -7,6 +7,8 @@ import { pathToFileURL } from "node:url";
 
 import { createClient } from "@libsql/client";
 
+import { createCommentsClient } from "../../src/server/comments/client.mjs";
+
 const migrationDirectory = new URL("../../migrations/", import.meta.url);
 // This prefix was shipped as manual SQL. Later migrations always use the ledger.
 const lastManualMigration = "005-native-comment-rate-limit.sql";
@@ -25,7 +27,7 @@ function readMigrations(directory) {
     });
 }
 
-/** @param {import("@libsql/client").ResultSet} result */
+/** @param {import("@libsql/client").ResultSet | import("@tursodatabase/serverless/compat").ResultSet} result */
 function schemaOf(result) {
   return result.rows.map((row) => [row.name, row.sql]);
 }
@@ -33,7 +35,7 @@ function schemaOf(result) {
 /**
  * Compare against the actual SQLite schema produced by each manual migration
  * prefix. A partial or drifted schema cannot be marked as migrated.
- * @param {import("@libsql/client").Transaction} transaction
+ * @param {import("@libsql/client").Transaction | import("@tursodatabase/serverless/compat").Transaction} transaction
  * @param {ReturnType<typeof readMigrations>} migrations
  */
 async function manualMigrationCount(transaction, migrations) {
@@ -72,7 +74,7 @@ async function manualMigrationCount(transaction, migrations) {
 /**
  * Check, apply, and record migrations in one write transaction. Concurrent
  * deploys recheck the committed ledger after acquiring the database write lock.
- * @param {import("@libsql/client").Client} db
+ * @param {ReturnType<typeof createCommentsClient>} db
  * @param {URL} [directory]
  */
 export async function migrateComments(db, directory = migrationDirectory) {
@@ -134,7 +136,7 @@ export async function migrateConfiguredComments(env) {
   if (!url || !authToken)
     throw new Error("Set both comments database credentials before deploying");
 
-  const db = createClient({ url, authToken });
+  const db = createCommentsClient({ url, authToken }, createClient);
   try {
     const { adopted, applied } = await migrateComments(db);
     if (adopted)

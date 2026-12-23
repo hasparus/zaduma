@@ -1,10 +1,12 @@
-import { createClient } from "@libsql/client/web";
 import { readFileSync } from "node:fs";
 
 import { SITE_URL } from "../../lib/siteMeta";
 
+import { createCommentsClient } from "./client.mjs";
+import type { Client } from "./database";
+
 interface Runtime {
-  db: ReturnType<typeof createClient>;
+  db: Client;
   posts: Set<string>;
 }
 
@@ -53,7 +55,7 @@ export async function withComments(
     const dev = process.env.VERCEL_ENV === "development";
     const runtime = (!dev && configured) || {
       posts: await commentablePosts(request, dev),
-      db: createClient({
+      db: createCommentsClient({
         url: COMMENTS_DATABASE_URL,
         authToken: COMMENTS_DATABASE_AUTH_TOKEN,
       }),

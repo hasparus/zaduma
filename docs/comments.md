@@ -4,7 +4,8 @@
    production URL.
 2. Create a Turso database and set `COMMENTS_DATABASE_URL` and
    `COMMENTS_DATABASE_AUTH_TOKEN` in Vercel Production. The token must have
-   write access.
+   write access. Use the URL Turso gives you: `turso://` for Turso Database
+   or `libsql://` for libSQL.
 3. Deploy from `main` through GitHub Actions. The deployment applies pending
    [SQL migrations](../migrations/) before publishing the new build and records
    each migration for future deploys. A database whose schema matches the

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 
-import { createClient } from "@libsql/client/web";
 import { chromium } from "@playwright/test";
+
+import { createCommentsClient } from "../../src/server/comments/client.mjs";
 
 const project = "zaduma";
 const post = "/features/comments";
@@ -42,7 +43,7 @@ assert.ok(
 const { COMMENTS_DATABASE_URL, COMMENTS_DATABASE_AUTH_TOKEN } = process.env;
 const dbUrl = new URL(COMMENTS_DATABASE_URL ?? "libsql://invalid.invalid");
 assert.ok(
-  dbUrl.protocol === "libsql:" &&
+  ["libsql:", "turso:"].includes(dbUrl.protocol) &&
     new RegExp(
       String.raw`^${project}-pr-[0-9]+-hasparus(?:\.[a-z0-9-]+)?\.turso\.io$`,
     ).test(dbUrl.hostname) &&
@@ -50,7 +51,7 @@ assert.ok(
   "Supply the disposable Preview database credentials",
 );
 
-const db = createClient({
+const db = createCommentsClient({
   url: dbUrl.href,
   authToken: COMMENTS_DATABASE_AUTH_TOKEN,
 });

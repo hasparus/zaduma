@@ -86,6 +86,32 @@ test("rolls back a failed migration without leaving partial changes", async (t) 
   assert.deepEqual(await migrateComments(db), { adopted: 0, applied: [] });
 });
 
+for (const [scheme, endpoint] of [
+  ["turso", "/v3/pipeline"],
+  ["libsql", "/v2/pipeline"],
+]) {
+  test(`connects to ${scheme} migrations over HTTPS without falling back on auth failure`, async (t) => {
+    const requests = [];
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+      requests.push(new Request(input, init));
+      return new Response(null, { status: 401 });
+    });
+
+    await assert.rejects(
+      migrateConfiguredComments({
+        COMMENTS_DATABASE_URL: `${scheme}://comments.example.test`,
+        COMMENTS_DATABASE_AUTH_TOKEN: "test-token",
+      }),
+      /401/,
+    );
+    assert.ok(requests.length > 0);
+    for (const request of requests) {
+      assert.equal(request.url, "https://comments.example.test" + endpoint);
+      assert.equal(request.headers.get("authorization"), "Bearer test-token");
+    }
+  });
+}
+
 test("skips an unconfigured database and catches incomplete credentials", async () => {
   await migrateConfiguredComments({});
   await assert.rejects(
