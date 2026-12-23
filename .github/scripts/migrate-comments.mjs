@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 
 import { createClient } from "@libsql/client";
 
-import { createCommentsClient } from "../../src/server/comments/client.mjs";
+import { createCommentsClient } from "../../src/server/comments/client.mts";
 
 const migrationDirectory = new URL("../../migrations/", import.meta.url);
 // This prefix was shipped as manual SQL. Later migrations always use the ledger.
