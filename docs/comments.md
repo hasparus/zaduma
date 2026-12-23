@@ -5,7 +5,9 @@
 2. Create a Turso database and set `COMMENTS_DATABASE_URL` and
    `COMMENTS_DATABASE_AUTH_TOKEN` in Vercel Production. The token must have
    write access. Use the URL Turso gives you: `turso://` for Turso Database
-   or `libsql://` for libSQL.
+   or `libsql://` for libSQL. Add both values under the same names as GitHub
+   Actions repository secrets. Production migrations need the token because
+   Vercel redacts sensitive values on pull.
 3. Deploy from `main` through GitHub Actions. The deployment applies pending
    [SQL migrations](../migrations/) before publishing the new build and records
    each migration for future deploys. A database whose schema matches the
@@ -18,8 +20,8 @@ Turso. Change it back to `visible` to restore it.
 
 ## Send Webmentions
 
-Add both Turso credentials under the same names as GitHub Actions repository
-secrets. The workflow scans after production deploys and retries hourly. Run
+The workflow uses both repository secrets. It scans after production deploys
+and retries hourly. Run
 `gh workflow run webmentions.yml --ref main` to scan now. Failed deliveries
 remain on their existing retry schedule.
 
