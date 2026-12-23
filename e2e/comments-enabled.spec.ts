@@ -277,7 +277,6 @@ test("composer focus distinguishes pointer clicks from keyboard navigation", asy
   await discussion.scrollIntoViewIfNeeded();
   const open = discussion.getByRole("button", { name: "Comment", exact: true });
   await expect(open).toHaveCSS("cursor", "pointer");
-  await open.click();
 
   const form = discussion.getByRole("form", { name: "Leave a comment" });
   const surface = form.locator(":scope > div").first();
@@ -287,6 +286,12 @@ test("composer focus distinguishes pointer clicks from keyboard navigation", asy
     name: "Submit comment",
     exact: true,
   });
+  await expect(textarea).toBeVisible();
+  await expect(textarea).not.toBeFocused();
+  await expect(open).toHaveAttribute("aria-expanded", "true");
+  await open.click();
+  await expect(form).toBeHidden();
+  await open.click();
   await expect(textarea).toBeFocused();
   await expect(send).toBeDisabled();
   await expect(form.getByRole("button", { name: "Cancel" })).toHaveCount(0);

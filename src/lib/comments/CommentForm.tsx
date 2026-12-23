@@ -1,5 +1,5 @@
 /* eslint-disable solid/no-innerhtml -- Yace escapes Markdown source before adding highlight spans. */
-import { createSignal, onMount, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { markdown } from "yace/highlighters/markdown";
 
 import {
@@ -39,9 +39,6 @@ export function CommentForm(props: Props) {
     () => props.pointerOpened,
   );
   const canSubmit = () => !props.busy && body().trim().length > 0;
-  let textarea: HTMLTextAreaElement | undefined;
-
-  onMount(() => textarea?.focus());
 
   const submitLabel = () =>
     props.busy
@@ -78,7 +75,6 @@ export function CommentForm(props: Props) {
           <textarea
             class={composerInput}
             id="comment-body"
-            ref={textarea}
             aria-label={props.isReply ? "Reply" : "Comment"}
             aria-describedby="comment-markdown-hint"
             placeholder={props.isReply ? "Write a reply…" : "Write a comment…"}

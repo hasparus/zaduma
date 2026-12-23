@@ -85,6 +85,7 @@ export function PostComments(props: { postPath: string; canonical: string }) {
       const result = (await response.json()) as { comments: PublicComment[] };
       if (read !== latestRead) return;
       setComments(result.comments);
+      if (showLoading && result.comments.length === 0) setComposing("new");
       setLoadState("ready");
     } catch {
       if (read !== latestRead || controller.signal.aborted) return;
@@ -105,6 +106,7 @@ export function PostComments(props: { postPath: string; canonical: string }) {
     setNotice(undefined);
     setExternalOpen(false);
     setComposing(id);
+    document.getElementById("comment-body")?.focus();
   }
 
   function closeComposer(id: string) {
