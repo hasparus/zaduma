@@ -1,0 +1,10 @@
+---
+import { PostComments } from "../lib/comments/PostComments";
+
+interface Props {
+  postPath: string;
+  canonical: string;
+}
+---
+
+<PostComments client:visible {...Astro.props} />

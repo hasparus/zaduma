@@ -1,0 +1,191 @@
+.post-comments {
+  --comment-ink: light-dark(var(--color-gray-900), var(--color-gray-100));
+  --comment-muted: light-dark(var(--color-gray-600), var(--color-gray-400));
+  --comment-line: light-dark(var(--color-gray-300), var(--color-gray-700));
+  --comment-paper: light-dark(var(--color-white), var(--color-gray-900));
+  --comment-soft: light-dark(var(--color-gray-200), var(--color-gray-800));
+  --comment-accent: var(--comment-ink);
+  --comment-focus: var(--comment-ink);
+  --comment-size: 14px;
+  --comment-font: var(--font-sans);
+  --comment-field-focus: color-mix(
+    in srgb,
+    var(--comment-ink) 5%,
+    var(--comment-paper)
+  );
+  --comment-meta-size: var(--comment-size);
+}
+
+.comments-copy {
+  margin-block-start: 0.05rem;
+}
+.comments-copy > :not(:last-child) {
+  margin-block-end: 0.45em;
+}
+.comments-copy p {
+  max-width: none;
+}
+.comments-copy :is(p, li) {
+  font: inherit;
+}
+.comments-copy:global(.zaduma-prose) :is(strong, b) {
+  font: 600 1em/1.5 var(--comment-font);
+}
+.comments-copy:global(.zaduma-prose) :is(em, i) {
+  font: inherit;
+  font-style: italic;
+}
+
+.comments-copy blockquote {
+  border-inline-start: 1px solid var(--comment-line);
+  padding-inline-start: 0.65em;
+  color: var(--comment-muted);
+}
+
+.comments-copy ul {
+  list-style: disc;
+  padding-inline-start: 1.5em;
+}
+.comments-copy ol {
+  list-style: decimal;
+  padding-inline-start: 1.5em;
+}
+.comments-copy :is(code, pre) {
+  background: var(--comment-soft);
+}
+.comments-copy code {
+  padding: 0.06em 0.23em;
+  font-size: inherit;
+}
+.comments-copy pre {
+  padding: 0.45em 0.65em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.comments-copy pre code {
+  white-space: pre-wrap;
+  padding: 0;
+}
+
+.comments-copy :is(h2, h3, h4, h5) {
+  font: 600 1em/1.4 var(--comment-font);
+}
+
+.comments-replies {
+  --rail-offset: 2px;
+  --rail-width: 1px;
+  --fold-target: 24px;
+  --fold-circle: 14px;
+  --fold-start: calc(
+    var(--rail-offset) + var(--rail-width) / 2 - var(--fold-target) / 2
+  );
+  position: relative;
+  margin-block-start: 0.5rem;
+}
+
+.comments-fold {
+  min-height: var(--fold-target);
+  gap: 0.28rem;
+}
+
+.comments-fold[aria-expanded="true"] {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 0;
+  inset-inline-start: var(--fold-start);
+  width: var(--fold-target);
+  justify-content: center;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.comments-fold-marker {
+  display: grid;
+  place-items: center;
+  width: var(--fold-circle);
+  height: var(--fold-circle);
+  border-radius: 50%;
+  border: 1px solid transparent;
+}
+
+.comments-fold[aria-expanded="true"] .comments-fold-marker {
+  border-color: color-mix(
+    in srgb,
+    var(--comment-line) 68%,
+    var(--comment-muted)
+  );
+}
+
+.comments-fold[aria-expanded="false"] .comments-fold-marker svg {
+  transform: rotate(180deg);
+}
+
+.comments-reply-list {
+  position: relative;
+  padding-inline-start: calc(var(--rail-offset) + 0.85rem + var(--rail-width));
+}
+
+.comments-reply-list::before {
+  content: "";
+  position: absolute;
+  inset-block: calc((var(--fold-target) + var(--fold-circle)) / 2) 0;
+  inset-inline-start: var(--fold-start);
+  inline-size: var(--fold-target);
+  /* Center the painted pixel in the same box as the fold button. */
+  background: linear-gradient(
+    to right,
+    transparent calc(50% - var(--rail-width) / 2),
+    var(--comment-line) 0 calc(50% + var(--rail-width) / 2),
+    transparent 0
+  );
+  pointer-events: none;
+}
+
+.comments-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.comments-editor :is(textarea, pre) {
+  grid-area: 1 / 1;
+  width: 100%;
+  margin: 0;
+  padding: calc(0.42rem + 5px) var(--composer-text-inset) 0.42rem;
+  line-height: 1.48;
+  tab-size: 4;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.comments-editor textarea {
+  -webkit-text-fill-color: transparent;
+  overflow: hidden;
+  resize: none;
+}
+
+.comments-editor pre {
+  position: relative;
+  pointer-events: none;
+  border-color: transparent;
+  background: transparent;
+}
+
+.comments-editor pre b {
+  font-weight: inherit;
+}
+.comments-editor pre i {
+  font-style: inherit;
+}
+.comments-editor
+  :is(:global(.mdhl-heading), :global(.mdhl-strong), :global(.mdhl-em)) {
+  color: var(--comment-accent);
+  text-shadow: 0.4px 0 currentColor;
+}
+.comments-editor :global(.mdhl-link) {
+  text-decoration: underline;
+}
+.comments-editor :global(.mdhl-inlineCode) {
+  font-family: inherit;
+  background: var(--comment-soft);
+}

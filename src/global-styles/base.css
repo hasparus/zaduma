@@ -58,6 +58,10 @@
 }
 
 @layer base {
+  button:enabled {
+    cursor: pointer;
+  }
+
   *,
   ::after,
   ::before,

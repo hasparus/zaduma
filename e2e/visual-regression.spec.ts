@@ -1,5 +1,6 @@
 import { test, expect, Page } from "@playwright/test";
-import { readdir } from "node:fs/promises";
+import matter from "gray-matter";
+import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -9,9 +10,19 @@ let postsInFS: string[];
 
 test.beforeAll(async () => {
   const files = await readdir(join(__dirname, "../posts"), { recursive: true });
-  postsInFS = files
-    .filter((file) => /\.mdx?$/.test(file))
-    .map((file) =>
+  const articles = await Promise.all(
+    files
+      .filter((file) => /\.mdx?$/.test(file))
+      .map(async (file) => ({
+        file,
+        frontmatter: matter(
+          await readFile(join(__dirname, "../posts", file), "utf8"),
+        ).data,
+      })),
+  );
+  postsInFS = articles
+    .filter(({ frontmatter }) => !frontmatter.requiresComments)
+    .map(({ file }) =>
       file
         .replace(/\.mdx?$/, "")
         .replace(/\/index$/, "")

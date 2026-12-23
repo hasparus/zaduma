@@ -6,17 +6,27 @@ import { transformerTwoslash } from "@shikijs/twoslash";
 import { defineConfig, envField } from "astro/config";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadEnv } from "vite";
 import type { ShikiTransformer } from "shiki";
 
 import { rehypePlugins, remarkPlugins } from "./src/build-time";
 import { getHiddenPostPaths } from "./src/build-time/hiddenPostPaths";
+import { SITE_URL } from "./src/lib/siteMeta";
 
 const __filename = fileURLToPath(import.meta.url);
 
 const __dirname = dirname(__filename);
+const commentsEnv = loadEnv(
+  process.env.NODE_ENV ?? "development",
+  __dirname,
+  "COMMENTS_DATABASE_",
+);
+const commentsConfigured = Boolean(
+  commentsEnv.COMMENTS_DATABASE_URL && commentsEnv.COMMENTS_DATABASE_AUTH_TOKEN,
+);
 
-const hostname = "zaduma.vercel.app";
-const site = `https://${hostname}/`;
+const site = SITE_URL;
+const { hostname } = new URL(site);
 
 const stripTrailingSlash = (path: string) => path.replace(/\/+$/, "") || "/";
 
@@ -29,6 +39,16 @@ export default defineConfig({
   site,
   env: {
     schema: {
+      COMMENTS_DATABASE_URL: envField.string({
+        context: "server",
+        access: "secret",
+        optional: true,
+      }),
+      COMMENTS_DATABASE_AUTH_TOKEN: envField.string({
+        context: "server",
+        access: "secret",
+        optional: true,
+      }),
       OG_IMAGE_SECRET: envField.string({
         context: "server",
         access: "secret",
@@ -86,6 +106,7 @@ export default defineConfig({
       ],
     },
     define: {
+      __COMMENTS_CONFIGURED__: JSON.stringify(commentsConfigured),
       "import.meta.env.PUBLIC_URL": JSON.stringify(makePublicURL()),
     },
   },

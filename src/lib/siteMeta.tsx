@@ -9,3 +9,6 @@ export const SITE_BLURB =
   "An Astro starter template for understated personal websites.";
 /** Emitted as `twitter:site`. X player cards (from `og.video`) need it; without it, posts fall back to `summary_large_image`. */
 export const X_HANDLE: string | undefined = "@hasparus";
+
+/** Canonical production origin. */
+export const SITE_URL = "https://zaduma.vercel.app/";

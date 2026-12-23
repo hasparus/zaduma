@@ -81,6 +81,8 @@ All commands are run from the root of the project, from a terminal:
 | `pnpm run astro ...`    | Run CLI commands like `astro add`, `astro check` |
 | `pnpm run astro --help` | Get help using the Astro CLI                     |
 
+See [comments and Webmentions](./docs/comments.md) to enable discussions on selected posts.
+
 ## 👌 Usage
 
 1. Click <kbd>Use this template</kbd> to create a new repo.

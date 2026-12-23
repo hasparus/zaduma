@@ -1,0 +1,5 @@
+{
+  "rewrites": [
+    { "source": "/comments/:id", "destination": "/api/comment?id=:id" }
+  ]
+}
