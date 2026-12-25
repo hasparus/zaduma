@@ -181,7 +181,7 @@ export function CommandsPalette(props: {
         autofocus
       />
       <div class="mx-2 border-b border-gray-200 dark:border-gray-800" />
-      <CommandList class="overflow-scroll p-2">
+      <CommandList class="overflow-x-hidden overflow-y-auto p-2">
         <Switch
           fallback={
             <>
