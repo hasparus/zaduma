@@ -98,3 +98,23 @@ body,
 html {
   overflow-x: hidden;
 }
+
+@page {
+  @top-left {
+    content: "";
+  }
+
+  @bottom-right {
+    content: "";
+  }
+}
+
+@media print {
+  .zaduma-prose p {
+    break-inside: avoid;
+  }
+
+  .zaduma-prose :is(h1, h2, h3, h4, h5, h6) {
+    break-after: avoid;
+  }
+}
