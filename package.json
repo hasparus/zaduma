@@ -46,7 +46,7 @@
     "http-link-header": "2.0.0",
     "ipaddr.js": "2.5.0",
     "markdown-actions": "1.1.2",
-    "markdown-it": "14.3.0",
+    "markdown-it": "15.2.2",
     "mdast-util-mdx-jsx": "3.2.0",
     "microformats-parser": "2.0.6",
     "plaiceholder": "^3.0.0",
