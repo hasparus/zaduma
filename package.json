@@ -37,7 +37,7 @@
     "@tursodatabase/serverless": "1.4.1",
     "@types/react": "^19.3.0",
     "@types/unist": "^3.0.3",
-    "@vercel/og": "^1.0.2",
+    "@vercel/og": "^1.4.0",
     "@xeet/core": "0.1.0",
     "astro": "^6.4.6",
     "cheerio": "1.2.0",
