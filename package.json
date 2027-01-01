@@ -24,7 +24,7 @@
     "webmentions:sync": "tsx src/server/comments/runWebmentions.tsx"
   },
   "dependencies": {
-    "@astrojs/markdown-remark": "^7.3.1",
+    "@astrojs/markdown-remark": "^7.4.0",
     "@astrojs/mdx": "^6.0.3",
     "@astrojs/sitemap": "^3.7.3",
     "@astrojs/solid-js": "^7.1.2",
